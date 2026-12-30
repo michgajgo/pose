@@ -1,3 +1,4 @@
+import { getHead, headMotion, matchHead } from './headPose'
 import { gestures, handSimilarity } from './gesture'
 import type { Landmark, MatchOptions, Pose, Ranking } from './types'
 
@@ -58,10 +59,19 @@ export function flip(pose: Pose): Pose {
   return { ...pose, landmarks, hands }
 }
 
+const limbPairs = [[11, 13], [12, 14], [13, 15], [14, 16], [23, 25], [24, 26], [25, 27], [26, 28]]
+
+export function isClosePortrait(pose: Pose) {
+  if (pose.head) return true
+  const p = pose.landmarks
+  return isVisible(p[0]) && isVisible(p[11]) && isVisible(p[12])
+    && limbPairs.filter(([a, b]) => isVisible(p[a]) && isVisible(p[b])).length < 2
+}
+
 export function preparePose(pose: Pose) {
   const full = normalizePose(pose)
   if (!full) return null
-  return { hands: gestures(pose), full, upper: full.upperBodyOnly ? full : normalizePose(pose, true)! }
+  return { portrait: isClosePortrait(pose), head: getHead(pose), hands: gestures(pose), full, upper: full.upperBodyOnly ? full : normalizePose(pose, true)! }
 }
 
 type Prepared = NonNullable<ReturnType<typeof preparePose>>
@@ -101,7 +111,18 @@ function weightedScore(a: Prepared, b: Prepared, options: MatchOptions): number 
     directionWeight += weight
     if (isArm || isLeg) articulatedBones++
   }
-  if (!directionWeight || !positionWeight || articulatedBones < 2) return 0
+  if (!directionWeight || !positionWeight) return 0
+  if (articulatedBones < 2) {
+    // A shoulder line plus the visible head is sufficient for a seated portrait.
+    // Never let a cropped reference win a full-body query on shoulders alone.
+    if (!a.portrait || !isVisible(first[0]) || !isVisible(second[0])) return 0
+    const shoulder = direction / directionWeight
+    const offset = distance(first[0], second[0])
+    const neck = Math.exp(-offset * offset / 0.1)
+    const orientation = a.head && b.head
+      ? matchHead(a.head, b.head, options.face, false).score / 100 : neck
+    return 100 * (0.3 * shoulder + 0.4 * neck + 0.3 * orientation)
+  }
   const bodyScore = 0.65 * direction / directionWeight + 0.35 * position / positionWeight
   if (!options.hands || !a.hands.length) return 100 * bodyScore
   const handWeight = 0.22
@@ -127,12 +148,15 @@ export function similarity(a: Pose, b: Pose, options = defaultMatchOptions) {
 export function hasTrackablePose(pose: Pose) {
   const measured = measurePose(pose)
   if (!measured || measured.shoulderWidth < 0.025) return false
-  return [[11, 13], [12, 14], [13, 15], [14, 16], [23, 25], [24, 26], [25, 27], [26, 28]]
+  const nose = measured.points[0]
+  if (isVisible(nose) && distance(nose, measured.shoulders) > 0.05 * measured.shoulderWidth) return true
+  return limbPairs
     .filter(([a, b]) => isVisible(pose.landmarks[a]) && isVisible(pose.landmarks[b])).length >= 2
 }
 
 export function motionBetween(a: Pose, b: Pose, compareShape = false) {
   if (a.tip && b.tip) return Math.hypot(a.tip.x - b.tip.x, a.tip.y - b.tip.y)
+  if (a.head || b.head) return headMotion(a, b, compareShape)
   if (!a.landmarks.length || !b.landmarks.length) {
     if (a.landmarks.length !== b.landmarks.length) return Infinity
     return 1 - handSimilarity(gestures(a), gestures(b))
@@ -141,7 +165,8 @@ export function motionBetween(a: Pose, b: Pose, compareShape = false) {
   const second = measurePose(b)
   if (!first || !second) return Infinity
   const upper = first.upperBodyOnly || second.upperBodyOnly
-  const indices = upper ? [11, 12, 13, 14, 15, 16] : [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
+  const portrait = (isClosePortrait(a) || isClosePortrait(b)) && isVisible(first.points[0]) && isVisible(second.points[0])
+  const indices = portrait ? [0, 2, 5, 7, 8, 11, 12] : upper ? [11, 12, 13, 14, 15, 16] : [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
   const scale = (first.scale + second.scale) / 2
   // During a lock, compare the posture independently of camera translation and zoom.
   const commonTorso = isVisible(first.hips) && isVisible(second.hips)
@@ -153,7 +178,7 @@ export function motionBetween(a: Pose, b: Pose, compareShape = false) {
   const distances = indices.filter(i => isVisible(first.points[i]) && isVisible(second.points[i]))
     .map(i => compareShape ? distance(relative(first, i), relative(second, i))
       : distance(first.points[i], second.points[i]) / scale)
-  if (distances.length < 4) return Infinity
+  if (distances.length < (portrait ? 3 : 4)) return Infinity
   // Ignore an isolated jump in one estimated joint unless other joints also move.
   if (compareShape) {
     distances.sort((x, y) => y - x)
@@ -164,6 +189,8 @@ export function motionBetween(a: Pose, b: Pose, compareShape = false) {
 }
 
 export function poseHint(query: Pose, target: Pose, flipped: boolean, options: MatchOptions) {
+  if (query.head) return '얼굴만 보여서 머리 방향과 화면 구도를 비교했어요.'
+  if (isClosePortrait(query)) return '화면에 보이는 머리와 어깨 위치를 비교했어요.'
   const oriented = flipped ? flip(target) : target
   const queryShape = preparePose(query)
   const targetShape = preparePose(oriented)

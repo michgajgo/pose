@@ -1,4 +1,5 @@
-import { FilesetResolver, HandLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision'
+import { headGeometry } from './headPose'
+import { FaceDetector, FilesetResolver, HandLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision'
 import { distance, hasTrackablePose, isVisible, measurePose } from './poseMath'
 import type { Landmark, Pose } from './types'
 
@@ -11,6 +12,29 @@ let fileset: ReturnType<typeof FilesetResolver.forVisionTasks> | undefined
 
 function visionFiles() {
   return fileset ??= FilesetResolver.forVisionTasks(asset('vision'))
+}
+
+let faceDetector: Promise<FaceDetector> | undefined
+
+export function loadFaceDetector() {
+  return faceDetector ??= visionFiles().then(wasm => FaceDetector.createFromOptions(wasm, {
+    baseOptions: { modelAssetPath: asset('models/face-short.tflite'), delegate: 'CPU' },
+    runningMode: 'VIDEO',
+    minDetectionConfidence: 0.72,
+  }))
+}
+
+export function closeUp(detector: FaceDetector, video: HTMLVideoElement, time: number): Pose | null {
+  const aspect = video.videoWidth / video.videoHeight
+  const heads = detector.detectForVideo(video, time).detections.flatMap(({ keypoints }) => {
+    if (keypoints.length < 3) return []
+    const head = headGeometry(keypoints[0], keypoints[1], keypoints[2], aspect)
+    if (!head || head.span < 0.045) return []
+    const priority = head.span / (1 + Math.hypot(head.x - 0.5, head.y - 0.5))
+    return [{ head, priority }]
+  })
+  const best = heads.sort((a,b) => b.priority - a.priority)[0]
+  return best ? { head: best.head, aspect, landmarks: [] } : null
 }
 
 function efficientModel() {
@@ -101,7 +125,9 @@ function poseSize(pose: Pose) {
 
 function choosePose(results: Landmark[][], aspect: number) {
   return results.flatMap(landmarks => {
-    const pose = { landmarks, aspect }
+    // PoseLandmarker can extrapolate invisible joints beyond an image edge.
+    const pose = { aspect, landmarks: landmarks.map(p =>
+      p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1 ? { ...p, visibility: 0 } : p) }
     return hasTrackablePose(pose) ? [pose] : []
   }).sort((a, b) => poseSize(b) - poseSize(a))
 }

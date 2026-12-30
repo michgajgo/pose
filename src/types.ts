@@ -14,7 +14,14 @@ export interface Subject extends HandPoint {
   confidence: number
 }
 
+export interface HeadPose extends HandPoint {
+  span: number
+  roll: number
+  turn: number
+}
+
 export interface Pose {
+  head?: HeadPose
   subjects?: Subject[]
   tip?: HandPoint
   hands?: Hand[]

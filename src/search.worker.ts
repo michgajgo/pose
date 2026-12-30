@@ -1,3 +1,4 @@
+import { getHead, matchHead } from './headPose'
 import { positionMatch } from './positionMatch'
 import { prepareCandidate, preparePose, scorePrepared } from './poseMath'
 import type { MatchOptions, Pose, Ranking } from './types'
@@ -6,13 +7,25 @@ type Request =
   | { type: 'index'; entries: Array<Pose & { id: string }> }
   | { type: 'search'; token: number; pose: Pose; options: MatchOptions }
 
+let portraits: Array<{ id: string; head: NonNullable<Pose['head']> }> = []
 let targets: Array<Pick<Pose, 'subjects'> & { id: string }> = []
 let index = new Map<string, ReturnType<typeof prepareCandidate>>()
 
 self.onmessage = ({ data }: MessageEvent<Request>) => {
   if (data.type === 'index') {
+    portraits = data.entries.flatMap(entry => {
+      const head = getHead(entry)
+      return head ? [{ id: entry.id, head }] : []
+    })
     targets = data.entries.filter(entry => entry.subjects?.length)
     index = new Map(data.entries.filter(entry => entry.landmarks.length === 33).map(entry => [entry.id, prepareCandidate(entry)]))
+    return
+  }
+  if (data.pose.head) {
+    const query = data.pose.head
+    const top = portraits.map(({id, head}) => ({id, ...matchHead(query, head, data.options.face)}))
+      .sort((a,b) => b.score - a.score).slice(0, 5)
+    self.postMessage({ token: data.token, top })
     return
   }
   if (data.pose.tip) {

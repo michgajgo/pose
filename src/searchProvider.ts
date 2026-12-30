@@ -113,6 +113,7 @@ export async function fetchCandidate(candidate: ImageCandidate, signal: AbortSig
 }
 
 const commonsCategories: Record<string, string> = {
+  'portrait': 'Portrait photographs of people',
   'street photography': 'Street photography',
   'person gesturing': 'People pointing',
   'person pointing up': 'People pointing up',

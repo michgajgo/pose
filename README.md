@@ -2,6 +2,8 @@
 
 첫 매칭 전까지 오른쪽은 빈 화면입니다. 왼쪽 카메라에서 **자세**를 0.75초 유지하면 오른쪽에 인물 사진 한 장이 고정됩니다. **손 위치**에서는 검지 끝에 맞춰 사진 속 사람의 중심을 배치합니다. 가로와 세로 위치는 각 화면의 왼쪽 위를 기준으로 0.1% 단위로 표시합니다.
 
+앉아서 얼굴과 양 어깨만 보여도 **자세** 모드가 작동합니다. 팔꿈치가 화면 밖에 있으면 머리와 어깨의 위치로 비교합니다. 어깨까지 잘리면 기기에서 얼굴을 감지해 머리 방향과 사진 구도로 후보를 고릅니다. 이때 보이지 않는 팔다리의 자세는 비교할 수 없습니다. 얼굴 이미지나 좌표는 검색 서비스에 전송하지 않습니다.
+
 자세나 손끝 위치를 확실히 바꾸고 다시 멈출 때까지 사진과 좌표가 유지됩니다. **오른쪽 사진을 한 번 누르면** 자세를 바꿔도 고정됩니다. 다시 누르면 자동 전환을 재개합니다. 인터넷 검색은 최대 1.2초 기다리고, 그 뒤 도착하는 후보는 다음 검색에서 사용합니다. **더보기 → 다시 찾기**로 같은 자세를 다시 검색할 수도 있습니다.
 
 기본 후보는 Wikimedia Commons에서 가져온 [인물 사진 63장](scripts/photo-sources.json)입니다. 사진 하단의 작가명을 누르면 원본 출처가 열립니다. 사진별 저작자와 이용 조건은 더보기에서 확인할 수 있습니다. 화면에서 좌우 반전과 크기 조정이 적용될 수 있습니다.
@@ -66,4 +68,4 @@ Google은 Custom Search JSON API의 신규 가입을 종료했습니다. 기존 
 - 외부 검색은 사용자가 연결한 제공자의 최대 12개 후보와 이미지 접근 정책을 따릅니다. 키 없이 Wikimedia Commons, 기본 사진과 내 사진을 사용할 수 있습니다. 차단되거나 인물 관절을 확인하기 어려운 외부 사진은 건너뜁니다.
 - 카메라 권한과 PNG 다운로드는 브라우저 설정을 따릅니다. 사진은 이 사이트의 브라우저 저장소를 비우면 함께 삭제됩니다.
 
-모델 출처는 [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker), [Object Detector](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) 및 [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)입니다.
+모델 출처는 [MediaPipe Face Detector](https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector), [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker), [Object Detector](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) 및 [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)입니다.

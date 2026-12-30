@@ -3,9 +3,9 @@ import { isPerson, placePhoto, screenTip } from './positionMatch'
 import { analyzePhoto, detectSubjects } from './subjects'
 import { searchTerms } from './gesture'
 import { canvasBlob, exportCollage, snapshot } from './collageExport'
-import { defaultMatchOptions, poseHint } from './poseMath'
+import { defaultMatchOptions, isClosePortrait, poseHint } from './poseMath'
 import { clearPhotos, deletePhoto, photoReference, readPhotos, savePhoto } from './poseStore'
-import { asset, downsizePhoto, enhanceLiveHands, getTracker, imageFromUrl, loadHands, openCamera, PersonTracker, retryOnCpu } from './poseTracker'
+import { asset, closeUp, downsizePhoto, enhanceLiveHands, getTracker, imageFromUrl, loadFaceDetector, loadHands, openCamera, PersonTracker, retryOnCpu } from './poseTracker'
 import { fetchCandidate, makeProvider } from './searchProvider'
 import type { ImageSearchProvider, ProviderKind } from './searchProvider'
 import { StillnessFsm } from './stillnessFsm'
@@ -71,6 +71,7 @@ let cameraFacing: 'user' | 'environment' = 'user'
 let stream: MediaStream | null = null
 let tracker: Awaited<ReturnType<typeof getTracker>> | null = null
 let hands: Awaited<ReturnType<typeof loadHands>> | null = null
+let faceDetector: Awaited<ReturnType<typeof loadFaceDetector>> | null = null
 let cameraRun = 0
 let animationId = 0
 let lastVideoTime = -1
@@ -329,7 +330,7 @@ search.onmessage = async ({ data }: MessageEvent<{ token: number; top: Ranking[]
   }
   if (!next.length) {
     resetSearch(true)
-    announce(prefs.handPriority ? '이 위치에 맞는 사진을 찾지 못했어요.' : '비교할 관절이 부족해요. 어깨와 팔이 잘 보이게 서 주세요.')
+    announce(prefs.handPriority ? '이 위치에 맞는 사진을 찾지 못했어요.' : '얼굴과 어깨가 보이게 잠시 멈춰 주세요.')
     return
   }
   rank = next
@@ -458,7 +459,7 @@ async function finishSearch(pose: Pose) {
   pending = request
   renderCamera()
   if (provider) {
-    const terms = pose.tip ? 'standing athlete' : searchTerms(pose, true)
+    const terms = pose.tip ? 'standing athlete' : isClosePortrait(pose) ? 'portrait' : searchTerms(pose, true)
     const query = service === 'commons' ? terms : [terms, webQuery].filter(Boolean).join(' ')
     // Slow web results join the index for future poses, never replace a displayed match.
     await Promise.race([fetchWeb(query), new Promise(resolve => setTimeout(resolve, 1200))])
@@ -538,6 +539,9 @@ async function startCamera(recoverFacing?: 'user' | 'environment') {
     setBanner('')
     lastHands = undefined
     void enableHands()
+    void loadFaceDetector().then(model => { faceDetector = model }).catch(() => {
+      if (run === cameraRun) announce('근접 인식 모델을 불러오지 못했어요. 얼굴과 양 어깨가 보이게 해 주세요.')
+    })
     renderCamera()
     renderMatches()
     animationId = requestAnimationFrame(detectFrame)
@@ -607,7 +611,14 @@ function detectFrame(now: number) {
     currentPose = prefs.handPriority ? null : person.choose(
       tracker.detectForVideo(video, started).landmarks, video.videoWidth / video.videoHeight, started,
     )
-    if (hands && (currentPose || prefs.handPriority) && now - lastHand > (prefs.handPriority ? 0 : 125)) {
+    if (!currentPose && !prefs.handPriority && faceDetector) {
+      try {
+        currentPose = closeUp(faceDetector, video, started)
+      } catch {
+        faceDetector = null
+      }
+    }
+    if (hands && !currentPose?.head && (currentPose || prefs.handPriority) && now - lastHand > (prefs.handPriority ? 0 : 125)) {
       lastHand = now
       try {
         currentPose = enhanceLiveHands(currentPose, hands, video, started)
@@ -645,7 +656,7 @@ function detectFrame(now: number) {
       lastBrightness = now
       setBanner(brightness() < 44
         ? '화면이 어두워요. 조금 더 밝은 곳에서 시도해 보세요.'
-        : prefs.handPriority ? '손과 손가락이 화면 안에 보이게 해 주세요.' : '사람이 감지되지 않아요. 어깨와 팔이 화면 안에 들어오게 서 보세요.')
+        : prefs.handPriority ? '손과 손가락이 화면 안에 보이게 해 주세요.' : '얼굴이나 상체가 화면 안에 보이게 해 주세요.')
     }
   }
   const before = fsm.phase
