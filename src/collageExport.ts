@@ -1,3 +1,6 @@
+import { placePhoto } from './positionMatch'
+import type { Subject } from './types'
+import type { HandPoint } from './gesture'
 import { imageFromUrl } from './poseTracker'
 
 type Frame = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement
@@ -49,6 +52,7 @@ export function canvasBlob(canvas: HTMLCanvasElement, type = 'image/png', qualit
 }
 
 export async function exportCollage(config: {
+  position?: { subject: Subject; tip: HandPoint; aspect: number }
   frame: Frame
   reference: string
   referenceColor: string
@@ -60,13 +64,24 @@ export async function exportCollage(config: {
 }) {
   const image = await imageFromUrl(config.reference)
   const canvas = document.createElement('canvas')
-  const panel = 720
+  const panel = config.position ? Math.round(1200 * Math.min(1, config.position.aspect)) : 720
   canvas.width = panel * 2
-  canvas.height = 900
+  canvas.height = config.position ? Math.round(panel / config.position.aspect) : 900
   const ctx = canvas.getContext('2d')!
   paintMedia(ctx, config.frame, panel, canvas.height, config.mirrorCamera, 'cover', '#101c19')
   ctx.translate(panel, 0)
-  paintMedia(ctx, image, panel, canvas.height, config.mirrorReference, 'contain', config.referenceColor)
+  if (config.position) {
+    const { subject, tip } = config.position
+    const box = placePhoto(image.naturalWidth / image.naturalHeight, subject, tip, panel, canvas.height)
+    ctx.beginPath()
+    ctx.rect(0, 0, panel, canvas.height)
+    ctx.clip()
+    ctx.fillStyle = '#f4f4f4'
+    ctx.fillRect(0, 0, panel, canvas.height)
+    ctx.drawImage(image, box.x, box.y, box.w, box.h)
+  } else {
+    paintMedia(ctx, image, panel, canvas.height, config.mirrorReference, 'contain', config.referenceColor)
+  }
   if (config.credit) {
     const lines = [config.credit, config.source, config.license].filter((line): line is string => Boolean(line))
     ctx.font = '15px sans-serif'

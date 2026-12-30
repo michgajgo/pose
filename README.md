@@ -1,8 +1,8 @@
 # Pose Twin · 포즈 트윈
 
-왼쪽에는 카메라, 오른쪽에는 가장 비슷한 사진을 표시합니다. **자세**는 몸의 방향과 관절을 중심으로, **손 위치**는 검지 방향과 손끝 위치, 펴진 손가락 모양을 중심으로 비교합니다. 손 위치 모드에서는 손만 보여도 검색할 수 있습니다. 카메라를 켜기 전 오른쪽에는 기본 사진이 표시됩니다.
+왼쪽에는 카메라, 오른쪽에는 가장 비슷한 사진을 표시합니다. **자세**는 몸의 방향과 관절을 중심으로, **손 위치**는 왼쪽 화면에서 검지 끝이 있는 지점에 맞춰 오른쪽 사진 속 사람이나 물건을 배치합니다. **더보기 → 손끝 위치에 맞출 대상**에서 사람만 또는 물건만 선택할 수 있습니다. 사진에서 감지된 대상의 중심이 손끝에 가까운 순서로 고르고 사진의 비율을 유지하며 위치를 조정합니다. 손 위치 모드에서는 손만 보여도 검색할 수 있습니다. 카메라를 켜기 전 오른쪽에는 기본 사진이 표시됩니다.
 
-기본 후보는 Wikimedia Commons에서 가져온 실제 사진 63장입니다. 사진 하단의 작가명을 누르면 원본 출처가 열립니다. 사진별 저작자와 이용 조건은 [사진 목록](scripts/photo-sources.json)과 더보기에서 확인할 수 있습니다. 화면에서 좌우 반전과 크기 조정이 적용될 수 있습니다.
+기본 후보는 Wikimedia Commons에서 가져온 실제 사진 122장입니다. 사람 자세용 63장과 물건 중심 사진 59장으로 구성됩니다. 사진 하단의 작가명을 누르면 원본 출처가 열립니다. 사진별 저작자와 이용 조건은 [인물 사진 목록](scripts/photo-sources.json), [물건 사진 목록](scripts/object-sources.json)과 더보기에서 확인할 수 있습니다. 화면에서 좌우 반전과 크기 조정이 적용될 수 있습니다.
 
 ## 실행 방법
 
@@ -20,31 +20,48 @@ npm run build
 npm run preview
 ```
 
-빌드하면 `dist/`가 생성됩니다. GitHub Pages용 빌드는 `npm run build -- --base=/pose/`로 생성하고 `dist/` 내용과 빈 `.nojekyll` 파일을 `gh-pages` 브랜치에 배포합니다. `npm run index:poses`로 기본 인덱스를 다시 생성합니다. 기본 사진을 바꾼 경우 `scripts/photo-sources.json`을 수정하고, MediaPipe와 Pillow가 설치된 환경에서 `python scripts/extract-photo-poses.py`로 사진의 관절 좌표를 갱신합니다.
+빌드하면 `dist/`가 생성됩니다. GitHub Pages용 빌드는 `npm run build -- --base=/pose/`로 생성하고 `dist/` 내용과 빈 `.nojekyll` 파일을 `gh-pages` 브랜치에 배포합니다. `npm run index:poses`로 기본 인덱스를 다시 생성합니다. 기본 사진을 바꾼 경우 `scripts/photo-sources.json`을 수정하고, MediaPipe와 Pillow가 설치된 환경에서 `python scripts/extract-photo-poses.py`로 사진의 관절 좌표를 갱신합니다. 물건 사진은 `scripts/object-sources.json`에 등록합니다. 두 목록 중 하나라도 바꾸면 `python scripts/detect-subjects.py`로 모든 사진의 대상 좌표도 갱신하세요.
 
 ## 내 밈 사진 폴더 대량 추가
 
-**더보기 → 사진 관리 → 사진 추가**에서 여러 파일을 선택하거나 화면으로 끌어 놓습니다. **사진 관리 → 폴더 선택**으로 폴더 전체를 추가할 수도 있습니다. 브라우저가 자세를 감지한 사진은 같은 브라우저와 사이트 주소의 IndexedDB에 보관합니다. **사진 관리**에서 개별 삭제 또는 전체 초기화할 수 있습니다.
+**더보기 → 사진 관리 → 사진 추가**에서 여러 파일을 선택하거나 화면으로 끌어 놓습니다. **사진 관리 → 폴더 선택**으로 폴더 전체를 추가할 수도 있습니다. 브라우저가 자세나 대상을 감지한 사진은 같은 브라우저와 사이트 주소의 IndexedDB에 보관합니다. **사진 관리**에서 개별 삭제 또는 전체 초기화할 수 있습니다.
 
 ## 외부 검색 API 연결
 
-기본 설정에서는 자세가 정해지면 손가락 방향과 동작에 맞는 Wikimedia Commons 분류에서 사진을 가져옵니다. 인터넷 응답을 기다리는 동안 먼저 기본 사진과 내 사진을 비교합니다. 새 후보가 더 비슷하면 결과가 갱신됩니다.
+카메라 영상과 손끝 좌표, 사용자가 추가한 사진은 브라우저에서 처리합니다. 기본 설정에서는 Wikimedia Commons에서 동작이나 대상 종류에 맞는 사진을 더 가져옵니다. 검색 서비스는 검색어와 IP 주소를, 이미지 서버는 IP 주소와 요청한 파일을 볼 수 있습니다.
 
-**더보기 → 외부 후보 검색**에서 검색을 끄거나 Pexels, Unsplash, Google 이미지를 연결할 수 있습니다. 각 서비스의 API 키를 입력하고 **연결 적용**을 누릅니다. Google은 기존 Custom Search JSON API 이용자의 키와 검색엔진 ID(cx)가 필요합니다. 검색 범위는 해당 엔진에 색인된 사이트와 공개 이미지로 한정됩니다. SNS의 비공개 게시물에는 접근할 수 없습니다.
+외부 검색을 끄려면 **더보기 → 외부 후보 검색 → 내 사진과 기본 사진만 → 연결 적용**을 누르세요. 선택은 이 브라우저에 저장됩니다. 앱과 기본 사진, 모델 파일은 GitHub Pages에서 내려받습니다. 개인 사진은 같은 사이트 주소의 IndexedDB에 남으므로 공용 기기에서는 사용 후 사진 관리에서 삭제하세요.
 
- 맞춤 프록시는 HTTPS에서 `GET ?q=검색어&limit=12`를 받아 아래 형태를 반환해야 합니다. API와 이미지 응답은 앱 출처의 CORS 요청을 허용해야 합니다.
+Pexels나 Unsplash는 해당 키를 입력한 뒤 **연결 적용**을 누릅니다. 연결 정보는 현재 탭에만 유지됩니다.
+
+<a id="google-proxy"></a>
+### Google 이미지 검색 연결
+
+Google은 Custom Search JSON API의 신규 가입을 종료했습니다. 기존 고객의 이용 종료일은 2027년 1월 1일입니다. [Google 공식 안내](https://developers.google.com/custom-search/v1/overview)
+
+1. 기존 이용자는 Google Programmable Search Engine에서 이미지 검색을 켜고 검색엔진 ID(`cx`)를 확인하세요. Google Cloud 콘솔에서 키의 API 사용 범위를 Custom Search API로 제한하고 사용량 한도를 설정하세요.
+2. 개인 Cloudflare 계정에서 Worker를 만들고 [서버 코드](proxy/google-worker.mjs)를 배포하세요. 이 서버는 GitHub Pages와 별도로 실행합니다. 허용된 앱 출처는 `https://michgajgo.github.io`입니다.
+3. Worker의 **Settings → Variables and Secrets**에서 세 값을 Secret으로 등록하세요. `GOOGLE_API_KEY`에는 Google 키를, `GOOGLE_CX`에는 검색엔진 ID를, `ACCESS_TOKEN`에는 비밀번호 관리기로 생성한 32자 이상의 무작위 접속 토큰을 넣으세요. 토큰과 Google 키는 서로 다른 값이어야 합니다.
+4. 앱에서 **더보기 → 외부 후보 검색 → Google 이미지 검색**을 선택하고 본인 Worker의 HTTPS 주소와 `ACCESS_TOKEN`만 입력한 뒤 **연결 적용**을 누르세요. Google 키를 앱, 채팅, Git 저장소에 붙여 넣지 마세요. 서버 토큰이 노출되면 Worker에서 교체하세요.
+
+새로고침하면 개인 서버 연결이 해제되고 외부 검색이 꺼집니다. Google 연결은 해당 검색엔진이 색인한 공개 이미지 중 CORS가 허용된 후보를 사용합니다. 검색 API 종료 후에는 Wikimedia Commons 또는 다른 제공자를 선택하세요.
+
+### 맞춤 프록시
+
+맞춤 프록시는 HTTPS에서 `GET ?q=검색어&limit=12`를 받아 아래 형태를 반환해야 합니다. API와 이미지 응답은 앱 출처의 CORS 요청을 허용해야 합니다.
 
 ```json
 {"images":[{"id":"pose-01","url":"https://example.com/pose.webp","name":"런지","credit":"작가 이름","page":"https://example.com/pose-01"}]}
 ```
 
-연결 정보는 현재 탭의 메모리에만 보관합니다. 외부 서비스에는 검색어를 보내며, 카메라 프레임과 내 사진은 기기에서 처리합니다. 검색 후보의 관절은 브라우저에서 추출해 기본 및 개인 사진과 함께 다시 순위를 매깁니다.
+외부 후보는 브라우저에서 분석하고 기본 및 개인 사진과 함께 순위를 매깁니다.
 
 ## 현재 한계
 
+- 손 위치 모드는 감지된 대상의 경계 상자 중심을 사용합니다. 화면 가장자리에서는 대상이 일부 잘리거나 여백이 생길 수 있습니다. 검지 끝이 카메라에 보이도록 해 주세요.
 - 포즈 점수는 화면에 보이는 2D 관절 기준입니다. 카메라 각도가 크게 다르거나 관절이 가려지면 점수가 떨어질 수 있습니다.
 - 30–60fps는 목표 범위이며 모델, 기기, 조명, 선택한 손 옵션에 따라 달라집니다. 정지 검색은 워커에서 수행합니다.
 - 외부 검색은 사용자가 연결한 제공자의 최대 12개 후보와 이미지 접근 정책을 따릅니다. 키 없이 Wikimedia Commons, 기본 사진과 내 사진을 사용할 수 있습니다. 차단되거나 인물 관절을 확인하기 어려운 외부 사진은 건너뜁니다.
 - 카메라 권한과 PNG 다운로드는 브라우저 설정을 따릅니다. 사진은 이 사이트의 브라우저 저장소를 비우면 함께 삭제됩니다.
 
-모델 출처는 [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) 및 [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)입니다.
+모델 출처는 [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker), [Object Detector](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) 및 [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)입니다.

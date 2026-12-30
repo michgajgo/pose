@@ -46,9 +46,9 @@ export class StillnessFsm {
     this.previous = pose
     this.timestamp = now
     if ((this.phase === 'LOCKED' || this.phase === 'SEARCHING') && this.anchor) {
-      const handChange = (this.anchor.hands?.length || pose.hands?.length)
+      const handChange = !pose.tip && (this.anchor.hands?.length || pose.hands?.length)
         && handSimilarity(gestures(this.anchor), gestures(pose)) < 0.79
-      if (handChange || motionBetween(this.anchor, pose) > 0.26) {
+      if (handChange || motionBetween(this.anchor, pose) > (pose.tip ? 0.04 : 0.26)) {
         this.movingSince ??= now
         if (now - this.movingSince >= 140) this.reset()
       } else {
@@ -62,17 +62,20 @@ export class StillnessFsm {
       this.progress = 0
       return this.phase
     }
-    const handMoved = previous.hands?.length && pose.hands?.length
+    const handMoved = !pose.tip && previous.hands?.length && pose.hands?.length
       && handSimilarity(gestures(previous), gestures(pose)) < 0.84
     const instant = handMoved ? 1 : motionBetween(previous, pose) / seconds
     const alpha = 1 - Math.exp(-seconds / 0.11)
     this.speed = Number.isFinite(instant) ? this.speed * (1 - alpha) + instant * alpha : this.config.threshold * 2
-    if (this.speed > this.config.threshold) {
+    const drifted = this.anchor?.tip && pose.tip && motionBetween(this.anchor, pose) > 0.035
+    if (this.speed > this.config.threshold || drifted) {
+      this.anchor = null
       this.phase = 'TRACKING'
       this.progress = 0
       return this.phase
     }
     if (this.phase === 'TRACKING') {
+      this.anchor = pose
       this.stableSince = now
       this.phase = 'HOLDING'
     }

@@ -10,5 +10,13 @@ for (const [i, entry] of index.entries()) {
   }
   await access(new URL(entry.src, output))
 }
+const objects = JSON.parse(await readFile(new URL('./object-sources.json', import.meta.url), 'utf8'))
+const subjects = JSON.parse(await readFile(new URL('./subjects.json', import.meta.url), 'utf8'))
+for (const photo of objects) {
+  if (!photo.credit || !photo.page || !subjects[photo.id]?.length) throw new Error('Missing object data for ' + photo.id)
+  await access(new URL(photo.src, output))
+  index.push({ ...photo, source: 'builtin', landmarks: [] })
+}
+for (const photo of index) photo.subjects = subjects[photo.id] ?? []
 await writeFile(new URL('pose-index.json', output), JSON.stringify(index))
 console.log('Indexed ' + index.length + ' Wikimedia Commons photographs.')

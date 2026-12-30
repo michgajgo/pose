@@ -14,7 +14,7 @@ export interface ImageSearchProvider {
 export type ProviderKind = 'commons' | 'google' | 'off' | 'pexels' | 'unsplash' | 'proxy'
 
 async function request<T>(url: URL, signal: AbortSignal, headers?: HeadersInit): Promise<T> {
-  const response = await fetch(url, { signal, headers, mode: 'cors', credentials: 'omit' })
+  const response = await fetch(url, { signal, headers, mode: 'cors', referrerPolicy: 'no-referrer', credentials: 'omit' })
   if (!response.ok) throw new Error('외부 검색 서버가 HTTP ' + response.status + ' 응답을 보냈어요.')
   return response.json() as Promise<T>
 }
@@ -25,22 +25,29 @@ function httpsUrl(value: string) {
   return url
 }
 
-export function makeProvider(kind: ProviderKind, secret: string, engineId = ''): ImageSearchProvider | null {
+export function makeProvider(kind: ProviderKind, secret: string, proxyToken = ''): ImageSearchProvider | null {
   if (kind === 'commons') return commonsProvider()
   const key = secret.trim()
   if (kind === 'off' || !key) return null
   if (kind === 'google') {
-    if (!engineId.trim()) throw new Error('Google 검색엔진 ID를 입력해 주세요.')
+    const endpoint = httpsUrl(key)
+    if (endpoint.search || endpoint.hash || endpoint.hostname.endsWith('googleapis.com')) {
+      throw new Error('개인 프록시의 HTTPS 주소를 입력해 주세요.')
+    }
+    if (!proxyToken.trim() || proxyToken.startsWith('AIza')) throw new Error('개인 서버 접속 토큰을 입력해 주세요.')
     return {
-      async search(q, signal) {
-        const url = new URL('https://www.googleapis.com/customsearch/v1')
-        url.search = new URLSearchParams({
-          key, cx: engineId.trim(), q, searchType: 'image', safe: 'active',
-          imgType: 'photo', num: '10', rights: 'cc_publicdomain|cc_attribute',
-        }).toString()
-        const data = await request<{ items?: Array<{ link: string; title: string; image: { contextLink: string } }> }>(url, signal)
-        return (data.items ?? []).filter(item => item.link.startsWith('https://')).map(item => ({
-          id: 'google-' + item.link, name: item.title, url: item.link, page: item.image.contextLink, credit: 'Google 이미지 · 출처',
+      async search(query, signal) {
+        const response = await fetch(endpoint, {
+          method: 'POST', signal, credentials: 'omit', redirect: 'error',
+          referrerPolicy: 'no-referrer', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + proxyToken.trim() },
+          body: JSON.stringify({ query }),
+        })
+        if (!response.ok) throw new Error('개인 서버가 HTTP ' + response.status + ' 응답을 보냈어요.')
+        const data = await response.json() as { images: ImageCandidate[] }
+        return data.images.slice(0, 10).map(item => ({
+          id: 'google-' + item.id, url: httpsUrl(item.url).href, name: item.name,
+          page: item.page, credit: 'Google 이미지 · 출처',
         }))
       },
     }
@@ -86,7 +93,8 @@ export function makeProvider(kind: ProviderKind, secret: string, engineId = ''):
       return data.images.slice(0, 12).flatMap(item => {
         try {
           if (typeof item.id !== 'string' || typeof item.url !== 'string') return []
-          return [{ ...item, id: 'proxy-' + item.id, url: httpsUrl(item.url).href, name: typeof item.name === 'string' ? item.name : '외부 사진' }]
+          return [{ id: 'proxy-' + item.id, url: httpsUrl(item.url).href, name: typeof item.name === 'string' ? item.name : '외부 사진',
+            credit: typeof item.credit === 'string' ? item.credit : undefined, page: typeof item.page === 'string' ? item.page : undefined }]
         } catch {
           return []
         }
@@ -96,7 +104,7 @@ export function makeProvider(kind: ProviderKind, secret: string, engineId = ''):
 }
 
 export async function fetchCandidate(candidate: ImageCandidate, signal: AbortSignal) {
-  const response = await fetch(httpsUrl(candidate.url), { mode: 'cors', credentials: 'omit', signal })
+  const response = await fetch(httpsUrl(candidate.url), { mode: 'cors', referrerPolicy: 'no-referrer', credentials: 'omit', signal })
   if (!response.ok) throw new Error('외부 이미지를 읽을 수 없어요.')
   if (Number(response.headers.get('Content-Length')) > 8_000_000) throw new Error('이미지 용량이 너무 커요.')
   const image = await response.blob()
@@ -105,6 +113,7 @@ export async function fetchCandidate(candidate: ImageCandidate, signal: AbortSig
 }
 
 const commonsCategories: Record<string, string> = {
+  'street photography': 'Street photography',
   'person gesturing': 'People pointing',
   'person pointing up': 'People pointing up',
   'person pointing down': 'People pointing down',
@@ -134,9 +143,13 @@ interface CommonsPage {
 
 export function commonsProvider(): ImageSearchProvider {
   const cursors = new Map<string, string>()
+  const objectCategories = ['Bicycles', 'Coffee cups', 'Clocks', 'Chairs', 'Sailboats', 'Apples']
+  let categoryIndex = 0
   return {
     async search(query, signal) {
-      const category = commonsCategories[query] ?? 'People pointing'
+      const category = query === 'everyday objects'
+        ? objectCategories[categoryIndex++ % objectCategories.length]
+        : commonsCategories[query] ?? 'People pointing'
       const url = new URL('https://commons.wikimedia.org/w/api.php')
       url.search = new URLSearchParams({
         action: 'query', generator: 'categorymembers', gcmtype: 'file',

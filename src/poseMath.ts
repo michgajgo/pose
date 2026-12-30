@@ -104,7 +104,7 @@ function weightedScore(a: Prepared, b: Prepared, options: MatchOptions): number 
   if (!directionWeight || !positionWeight || articulatedBones < 2) return 0
   const bodyScore = 0.65 * direction / directionWeight + 0.35 * position / positionWeight
   if (!options.hands || !a.hands.length) return 100 * bodyScore
-  const handWeight = options.handPriority ? 0.76 : 0.22
+  const handWeight = 0.22
   const gestureScore = handSimilarity(a.hands, b.hands)
   return 100 * (bodyScore * (1 - handWeight) + gestureScore * handWeight)
 }
@@ -132,6 +132,7 @@ export function hasTrackablePose(pose: Pose) {
 }
 
 export function motionBetween(a: Pose, b: Pose) {
+  if (a.tip && b.tip) return Math.hypot(a.tip.x - b.tip.x, a.tip.y - b.tip.y)
   if (!a.landmarks.length || !b.landmarks.length) {
     if (a.landmarks.length !== b.landmarks.length) return Infinity
     return 1 - handSimilarity(gestures(a), gestures(b))

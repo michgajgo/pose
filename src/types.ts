@@ -1,4 +1,4 @@
-import type { Hand } from './gesture'
+import type { Hand, HandPoint } from './gesture'
 
 export interface Landmark {
   x: number
@@ -7,7 +7,17 @@ export interface Landmark {
   visibility: number
 }
 
+export type SubjectKind = 'all' | 'object' | 'person'
+export interface Subject extends HandPoint {
+  label: string
+  w: number
+  h: number
+  confidence: number
+}
+
 export interface Pose {
+  subjects?: Subject[]
+  tip?: HandPoint
   hands?: Hand[]
   landmarks: Landmark[]
   aspect: number
@@ -28,10 +38,11 @@ export interface Ranking {
   id: string
   score: number
   flipped: boolean
+  subject?: Subject
 }
 
 export interface MatchOptions {
   face: boolean
   hands: boolean
-  handPriority?: boolean
+  subjectKind?: SubjectKind
 }

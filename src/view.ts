@@ -63,19 +63,21 @@ export function markup() {
     <div class="settings-block">
       <h3>비교에 반영</h3>
       <label class="check-label"><input type="checkbox" id="face-weight" checked> 얼굴 기울기</label>
-      <p class="field-help">손 위치 모드에서는 검지 방향과 손끝 위치를 우선 비교해요.</p>
+      <label class="field-label" for="subject-kind">손끝 위치에 맞출 대상</label>
+      <select id="subject-kind"><option value="all">사람과 물건</option><option value="person">사람만</option><option value="object">물건만</option></select>
     </div>
     <div class="settings-block">
       <h3>외부 후보 검색</h3>
-      <p class="field-help">카메라 영상은 기기에서 분석하고, 동작을 설명하는 검색어만 전송해요.</p>
+      <p class="field-help">영상과 손끝 좌표는 기기에서 처리해요. 외부 검색을 켜면 검색어와 접속 IP가 외부 서비스에 전달돼요.</p>
       <label class="field-label" for="provider">검색 제공자</label>
-      <select id="provider"><option value="commons">Wikimedia Commons</option><option value="off">내 사진과 기본 사진만</option><option value="google">Google 이미지 검색 (기존 API 고객)</option><option value="pexels">Pexels</option><option value="unsplash">Unsplash</option><option value="proxy">맞춤 프록시</option></select>
+      <select id="provider"><option value="commons">Wikimedia Commons</option><option value="off">내 사진과 기본 사진만</option><option value="google">Google 이미지 검색 (개인 서버 연결)</option><option value="pexels">Pexels</option><option value="unsplash">Unsplash</option><option value="proxy">맞춤 프록시</option></select>
       <div id="provider-fields" hidden>
         <label id="provider-secret-label" class="field-label" for="provider-secret">API 키</label>
         <input id="provider-secret" type="password" autocomplete="off" spellcheck="false" placeholder="API 키를 입력하세요">
         <div id="google-fields" hidden>
-          <label class="field-label" for="google-cx">Google 검색엔진 ID (cx)</label>
-          <input type="text" id="google-cx" autocomplete="off">
+          <label class="field-label" for="proxy-token">개인 서버 접속 토큰</label>
+          <input type="password" id="proxy-token" autocomplete="off">
+          <p class="field-help">Google 키는 서버에 보관하세요. <a target="_blank" rel="noopener noreferrer" href="https://github.com/michgajgo/pose/blob/main/README.md#google-proxy">연결 방법</a></p>
         </div>
         <label class="field-label" for="provider-query">추가 검색어 (선택)</label>
         <input id="provider-query" type="text" placeholder="예: dance" maxlength="120">
