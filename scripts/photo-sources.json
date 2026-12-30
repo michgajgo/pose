@@ -1,0 +1,7 @@
+[
+  {"id":"side-lunge","name":"사이드 런지","src":"poses/side-lunge.webp","color":"#b2ecd1"},
+  {"id":"star-stance","name":"스타 포즈","src":"poses/star-stance.webp","color":"#aebff0"},
+  {"id":"tree-pose","name":"나무 자세","src":"poses/tree-pose.webp","color":"#c1afea"},
+  {"id":"squat","name":"와이드 스쿼트","src":"poses/squat.webp","color":"#eab6a7"},
+  {"id":"side-reach","name":"사이드 스트레치","src":"poses/side-reach.webp","color":"#ecd0a3"}
+]

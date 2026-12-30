@@ -1,0 +1,32 @@
+export interface Landmark {
+  x: number
+  y: number
+  z: number
+  visibility: number
+}
+
+export interface Pose {
+  landmarks: Landmark[]
+  aspect: number
+}
+
+export interface Reference extends Pose {
+  id: string
+  name: string
+  src: string
+  source: 'builtin' | 'personal' | 'web'
+  credit?: string
+  page?: string
+  color?: string
+}
+
+export interface Ranking {
+  id: string
+  score: number
+  flipped: boolean
+}
+
+export interface MatchOptions {
+  face: boolean
+  hands: boolean
+}

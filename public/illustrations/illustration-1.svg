@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">
+  <defs><radialGradient id="bg"><stop stop-color="#f4fff0" stop-opacity=".51"/><stop offset="1" stop-color="#f4fff0" stop-opacity="0"/></radialGradient></defs>
+  <rect width="640" height="480" fill="#bfd9c8"/><rect width="640" height="480" fill="url(#bg)"/>
+  <ellipse cx="320" cy="425" rx="115" ry="10" fill="#1b3928" opacity="0.16"/>
+  <polyline points="297,263 295,326 292,405" fill="none" stroke="#202722" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/><polyline points="295,326 292,405" fill="none" stroke="#303b32" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/><polyline points="297,411 280,416" fill="none" stroke="#f3f4e9" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><polyline points="343,263 345,326 348,405" fill="none" stroke="#202722" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/><polyline points="345,326 348,405" fill="none" stroke="#303b32" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/><polyline points="343,411 360,416" fill="none" stroke="#f3f4e9" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="285,173 276,220 269,282" fill="none" stroke="#a9684e" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><polyline points="285,173 282.75,184.75" fill="none" stroke="#25362d" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/><polyline points="269,282 267.8780956339209,291.9368672424146" fill="none" stroke="#a9684e" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><polyline points="355,173 364,220 371,282" fill="none" stroke="#a9684e" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><polyline points="355,173 357.25,184.75" fill="none" stroke="#25362d" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/><polyline points="371,282 372.1219043660791,291.9368672424146" fill="none" stroke="#a9684e" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M308,132h24v44h-24z" fill="#a9684e"/>
+  <path d="M278,173 Q320,148 362,173
+  Q344,228 355,272
+  Q320,285 285,272
+  Q296,228 278,173Z" fill="#26372d"/>
+  <ellipse cx="320" cy="109" rx="24" ry="31" fill="#202722"/>
+  <ellipse cx="320" cy="115" rx="20" ry="25" fill="#a9684e"/>
+  <path d="M298 110q3-32 26-24 16 3 18 19-15-4-21-14-8 10-23 17" fill="#202722"/>
+  <path d="M310 115h4m12 0h4m-13 11q3 2 6 0" stroke="#352c23" stroke-width="1.25" stroke-linecap="round" fill="none"/>
+  </svg>
