@@ -11,7 +11,7 @@ export interface ImageSearchProvider {
   recordDownload?(id: string, signal: AbortSignal): Promise<void>
 }
 
-export type ProviderKind = 'off' | 'pexels' | 'unsplash' | 'proxy'
+export type ProviderKind = 'commons' | 'google' | 'off' | 'pexels' | 'unsplash' | 'proxy'
 
 async function request<T>(url: URL, signal: AbortSignal, headers?: HeadersInit): Promise<T> {
   const response = await fetch(url, { signal, headers, mode: 'cors', credentials: 'omit' })
@@ -25,9 +25,26 @@ function httpsUrl(value: string) {
   return url
 }
 
-export function makeProvider(kind: ProviderKind, secret: string): ImageSearchProvider | null {
+export function makeProvider(kind: ProviderKind, secret: string, engineId = ''): ImageSearchProvider | null {
+  if (kind === 'commons') return commonsProvider()
   const key = secret.trim()
   if (kind === 'off' || !key) return null
+  if (kind === 'google') {
+    if (!engineId.trim()) throw new Error('Google 검색엔진 ID를 입력해 주세요.')
+    return {
+      async search(q, signal) {
+        const url = new URL('https://www.googleapis.com/customsearch/v1')
+        url.search = new URLSearchParams({
+          key, cx: engineId.trim(), q, searchType: 'image', safe: 'active',
+          imgType: 'photo', num: '10', rights: 'cc_publicdomain|cc_attribute',
+        }).toString()
+        const data = await request<{ items?: Array<{ link: string; title: string; image: { contextLink: string } }> }>(url, signal)
+        return (data.items ?? []).filter(item => item.link.startsWith('https://')).map(item => ({
+          id: 'google-' + item.link, name: item.title, url: item.link, page: item.image.contextLink, credit: 'Google 이미지 · 출처',
+        }))
+      },
+    }
+  }
   if (kind === 'pexels') return {
     async search(query, signal) {
       const url = new URL('https://api.pexels.com/v1/search')
@@ -81,5 +98,77 @@ export function makeProvider(kind: ProviderKind, secret: string): ImageSearchPro
 export async function fetchCandidate(candidate: ImageCandidate, signal: AbortSignal) {
   const response = await fetch(httpsUrl(candidate.url), { mode: 'cors', credentials: 'omit', signal })
   if (!response.ok) throw new Error('외부 이미지를 읽을 수 없어요.')
-  return response.blob()
+  if (Number(response.headers.get('Content-Length')) > 8_000_000) throw new Error('이미지 용량이 너무 커요.')
+  const image = await response.blob()
+  if (image.size > 8_000_000 || !/^image\/(jpeg|png|webp|avif)$/i.test(image.type)) throw new Error('지원되지 않는 이미지예요.')
+  return image
+}
+
+const commonsCategories: Record<string, string> = {
+  'person gesturing': 'People pointing',
+  'person pointing up': 'People pointing up',
+  'person pointing down': 'People pointing down',
+  'person pointing left': 'People pointing left',
+  'person pointing right': 'People pointing right',
+  'person waving hand': 'People with arms raised',
+  'person victory sign': 'People with arms raised',
+  'arms raised victory': 'People with arms raised',
+  'person raising hand': 'People with arms raised',
+  'arms outstretched': 'People with arms spread',
+  'fitness lunge': 'Lunges',
+  'running athlete': 'Marathon runners',
+  'standing athlete': 'People standing',
+  'portrait arms crossed': 'Hands on hips',
+}
+
+interface CommonsPage {
+  pageid: number
+  title: string
+  imageinfo?: Array<{
+    thumburl: string
+    descriptionurl: string
+    mime: string
+    extmetadata: Record<string, { value: string }>
+  }>
+}
+
+export function commonsProvider(): ImageSearchProvider {
+  const cursors = new Map<string, string>()
+  return {
+    async search(query, signal) {
+      const category = commonsCategories[query] ?? 'People pointing'
+      const url = new URL('https://commons.wikimedia.org/w/api.php')
+      url.search = new URLSearchParams({
+        action: 'query', generator: 'categorymembers', gcmtype: 'file',
+        gcmtitle: 'Category:' + category, gcmlimit: '24',
+        prop: 'imageinfo', iiprop: 'url|mime|extmetadata',
+        iiextmetadatafilter: 'LicenseShortName|Artist|LicenseUrl|Categories',
+        iiurlwidth: '500', origin: '*', format: 'json',
+      }).toString()
+      const next = cursors.get(category)
+      if (next) url.searchParams.set('gcmcontinue', next)
+      const response = await request<{
+        query?: { pages: Record<string, CommonsPage> }
+        continue?: { gcmcontinue: string }
+        error?: unknown
+      }>(url, signal)
+      if (response.error) throw new Error('Wikimedia Commons 검색에 실패했어요.')
+      cursors.set(category, response.continue?.gcmcontinue ?? '')
+      return Object.values(response.query?.pages ?? {}).flatMap(page => {
+        const info = page.imageinfo?.[0]
+        if (!info || info.mime !== 'image/jpeg' || !info.thumburl) return []
+        const description = page.title + ' ' + (info.extmetadata.Categories?.value ?? '')
+        if (/nude|naked|nudity|lingerie|bikini|erotic|sexual|nackt|porn|fetish|nudist|topless|naturism|AI.generated/i.test(description)) return []
+        const tags = info.extmetadata
+        const license = tags.LicenseShortName?.value ?? ''
+        if (!/^(CC BY(-SA)? [234]\.0|CC0|Public domain)$/.test(license)) return []
+        const author = tags.Artist?.value.replace(/<[^>]*>/g, '').trim()
+        if (!author || author.length > 180) return []
+        return [{
+          id: 'wm-' + page.pageid, name: page.title.slice(5), url: info.thumburl,
+          credit: author + ' · ' + license, page: info.descriptionurl, license: tags.LicenseUrl?.value,
+        }]
+      })
+    },
+  }
 }

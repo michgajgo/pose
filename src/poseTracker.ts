@@ -31,7 +31,11 @@ async function createTracker(mode: Mode, delegate: Device) {
 }
 
 export function getTracker(mode: Mode) {
-  return tracks[mode] ??= createTracker(mode, 'GPU').catch(() => createTracker(mode, 'CPU')).catch(error => {
+  const delegate = mode === 'IMAGE' ? 'CPU' : 'GPU'
+  return tracks[mode] ??= createTracker(mode, delegate).catch(error => {
+    if (delegate === 'GPU') return createTracker(mode, 'CPU')
+    throw error
+  }).catch(error => {
     delete tracks[mode]
     throw error
   })
@@ -56,6 +60,7 @@ function handTracker(mode: Mode) {
   const pending = visionFiles().then(wasm => HandLandmarker.createFromOptions(wasm, {
     baseOptions: { modelAssetPath: asset('models/hand.task'), delegate: 'CPU' },
     numHands: 2,
+    minHandDetectionConfidence: 0.35,
     runningMode: mode,
   })).catch(error => {
     if (mode === 'IMAGE') handStill = undefined
@@ -80,6 +85,8 @@ function attachHands(pose: Pose, found: Array<Array<{ x: number; y: number; z: n
       .sort((a, b) => a.gap - b.gap)[0]
     if (!best || best.gap > 0.095) continue
     remaining.delete(best.hand)
+    pose.hands ??= []
+    pose.hands.push(best.hand.map(({ x, y }) => ({ x, y })))
     targets.forEach((target, i) => {
       pose.landmarks[target] = { ...best.hand[[20, 8, 4][i]], visibility: joint.visibility }
     })
@@ -126,8 +133,14 @@ export class PersonTracker {
   }
 }
 
-export function enhanceLiveHands(pose: Pose, detector: HandLandmarker, video: HTMLVideoElement, time: number) {
-  attachHands(pose, detector.detectForVideo(video, time).landmarks)
+export function enhanceLiveHands(pose: Pose | null, detector: HandLandmarker, video: HTMLVideoElement, time: number) {
+  const found = detector.detectForVideo(video, time).landmarks
+  if (pose) {
+    attachHands(pose, found)
+    return pose
+  }
+  if (!found.length) return null
+  return { aspect: video.videoWidth / video.videoHeight, landmarks: [], hands: found }
 }
 
 let imageFallback = false

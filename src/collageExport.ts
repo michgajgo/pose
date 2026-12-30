@@ -1,8 +1,4 @@
-import { isVisible } from './poseMath'
 import { imageFromUrl } from './poseTracker'
-import type { Pose } from './types'
-
-const edges = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [7, 0], [0, 8]]
 
 type Frame = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement
 type Fit = 'contain' | 'cover'
@@ -12,56 +8,6 @@ export function fitMedia(width: number, height: number, boxWidth: number, boxHei
   const w = width * scale
   const h = height * scale
   return { x: (boxWidth - w) / 2, y: (boxHeight - h) / 2, w, h }
-}
-
-export function drawSkeleton(ctx: CanvasRenderingContext2D, pose: Pose | null, width: number, height: number, mirror: boolean, fit: Fit, color: string) {
-  if (!pose) return
-  const crop = fitMedia(pose.aspect, 1, width, height, fit)
-  const x = (index: number) => crop.x + (mirror ? 1 - pose.landmarks[index].x : pose.landmarks[index].x) * crop.w
-  const y = (index: number) => crop.y + pose.landmarks[index].y * crop.h
-  const size = Math.max(1.6, Math.min(width, height) / 150)
-  ctx.save()
-  ctx.lineCap = 'round'
-  for (const [a, b] of edges) {
-    if (!isVisible(pose.landmarks[a]) || !isVisible(pose.landmarks[b])) continue
-    ctx.beginPath()
-    ctx.moveTo(x(a), y(a))
-    ctx.lineTo(x(b), y(b))
-    ctx.lineWidth = size + 1.6
-    ctx.strokeStyle = '#09282090'
-    ctx.stroke()
-    ctx.lineWidth = size * 0.68
-    ctx.strokeStyle = color
-    ctx.stroke()
-  }
-  for (const index of new Set(edges.flat())) {
-    if (!isVisible(pose.landmarks[index])) continue
-    ctx.beginPath()
-    ctx.arc(x(index), y(index), size * 0.84, 0, Math.PI * 2)
-    ctx.fillStyle = color
-    ctx.fill()
-    ctx.lineWidth = 1
-    ctx.strokeStyle = '#092820b0'
-    ctx.stroke()
-  }
-  ctx.restore()
-}
-
-export function paintOverlay(canvas: HTMLCanvasElement, pose: Pose | null, mirror: boolean, fit: Fit, color: string) {
-  const width = canvas.clientWidth
-  const height = canvas.clientHeight
-  if (!width || !height) return
-  const dpr = Math.min(2, window.devicePixelRatio || 1)
-  const deviceWidth = Math.round(width * dpr)
-  const deviceHeight = Math.round(height * dpr)
-  if (canvas.width !== deviceWidth || canvas.height !== deviceHeight) {
-    canvas.width = deviceWidth
-    canvas.height = deviceHeight
-  }
-  const ctx = canvas.getContext('2d')!
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  ctx.clearRect(0, 0, width, height)
-  drawSkeleton(ctx, pose, width, height, mirror, fit, color)
 }
 
 function dimensions(media: Frame): [number, number] {
@@ -106,8 +52,9 @@ export async function exportCollage(config: {
   frame: Frame
   reference: string
   referenceColor: string
-  query: Pose | null
-  match: Pose | null
+  credit?: string
+  source?: string
+  license?: string
   mirrorCamera: boolean
   mirrorReference: boolean
 }) {
@@ -118,10 +65,16 @@ export async function exportCollage(config: {
   canvas.height = 900
   const ctx = canvas.getContext('2d')!
   paintMedia(ctx, config.frame, panel, canvas.height, config.mirrorCamera, 'cover', '#101c19')
-  drawSkeleton(ctx, config.query, panel, canvas.height, config.mirrorCamera, 'cover', '#abf5cf')
   ctx.translate(panel, 0)
   paintMedia(ctx, image, panel, canvas.height, config.mirrorReference, 'contain', config.referenceColor)
-  drawSkeleton(ctx, config.match, panel, canvas.height, config.mirrorReference, 'contain', '#e8ffbc')
+  if (config.credit) {
+    const lines = [config.credit, config.source, config.license].filter((line): line is string => Boolean(line))
+    ctx.font = '15px sans-serif'
+    ctx.fillStyle = '#000b'
+    ctx.fillRect(0, canvas.height - lines.length * 20 - 8, panel, lines.length * 20 + 8)
+    ctx.fillStyle = 'white'
+    lines.forEach((line, i) => ctx.fillText(line, 8, canvas.height - 10 - 20 * (lines.length - i - 1), panel - 16))
+  }
   const url = URL.createObjectURL(await canvasBlob(canvas))
   const link = document.createElement('a')
   link.download = 'pose-twin-' + new Date().toISOString().slice(0, 10) + '.png'

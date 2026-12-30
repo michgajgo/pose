@@ -1,3 +1,5 @@
+import type { Hand } from './gesture'
+
 export interface Landmark {
   x: number
   y: number
@@ -6,6 +8,7 @@ export interface Landmark {
 }
 
 export interface Pose {
+  hands?: Hand[]
   landmarks: Landmark[]
   aspect: number
 }
@@ -17,6 +20,7 @@ export interface Reference extends Pose {
   source: 'builtin' | 'personal' | 'web'
   credit?: string
   page?: string
+  license?: string
   color?: string
 }
 
@@ -29,4 +33,5 @@ export interface Ranking {
 export interface MatchOptions {
   face: boolean
   hands: boolean
+  handPriority?: boolean
 }

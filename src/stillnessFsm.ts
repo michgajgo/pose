@@ -1,3 +1,4 @@
+import { gestures, handSimilarity } from './gesture'
 import { motionBetween } from './poseMath'
 import type { Pose } from './types'
 
@@ -44,9 +45,10 @@ export class StillnessFsm {
     const previous = this.previous
     this.previous = pose
     this.timestamp = now
-    if (this.phase === 'SEARCHING') return this.phase
-    if (this.phase === 'LOCKED' && this.anchor) {
-      if (motionBetween(this.anchor, pose) > 0.26) {
+    if ((this.phase === 'LOCKED' || this.phase === 'SEARCHING') && this.anchor) {
+      const handChange = (this.anchor.hands?.length || pose.hands?.length)
+        && handSimilarity(gestures(this.anchor), gestures(pose)) < 0.79
+      if (handChange || motionBetween(this.anchor, pose) > 0.26) {
         this.movingSince ??= now
         if (now - this.movingSince >= 140) this.reset()
       } else {
@@ -60,7 +62,9 @@ export class StillnessFsm {
       this.progress = 0
       return this.phase
     }
-    const instant = motionBetween(previous, pose) / seconds
+    const handMoved = previous.hands?.length && pose.hands?.length
+      && handSimilarity(gestures(previous), gestures(pose)) < 0.84
+    const instant = handMoved ? 1 : motionBetween(previous, pose) / seconds
     const alpha = 1 - Math.exp(-seconds / 0.11)
     this.speed = Number.isFinite(instant) ? this.speed * (1 - alpha) + instant * alpha : this.config.threshold * 2
     if (this.speed > this.config.threshold) {

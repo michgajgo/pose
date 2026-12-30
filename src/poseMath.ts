@@ -1,3 +1,4 @@
+import { gestures, handSimilarity } from './gesture'
 import type { Landmark, MatchOptions, Pose, Ranking } from './types'
 
 const visible = 0.52
@@ -53,13 +54,14 @@ export function normalizePose(pose: Pose, forceUpper = false) {
 export function flip(pose: Pose): Pose {
   const landmarks = pose.landmarks.map(point => ({ ...point, x: 1 - point.x }))
   for (const [left, right] of pairs) [landmarks[left], landmarks[right]] = [landmarks[right], landmarks[left]]
-  return { ...pose, landmarks }
+  const hands = pose.hands?.map(hand => hand.map(({ x, y }) => ({ x: 1 - x, y })))
+  return { ...pose, landmarks, hands }
 }
 
 export function preparePose(pose: Pose) {
   const full = normalizePose(pose)
   if (!full) return null
-  return { full, upper: full.upperBodyOnly ? full : normalizePose(pose, true)! }
+  return { hands: gestures(pose), full, upper: full.upperBodyOnly ? full : normalizePose(pose, true)! }
 }
 
 type Prepared = NonNullable<ReturnType<typeof preparePose>>
@@ -100,7 +102,11 @@ function weightedScore(a: Prepared, b: Prepared, options: MatchOptions): number 
     if (isArm || isLeg) articulatedBones++
   }
   if (!directionWeight || !positionWeight || articulatedBones < 2) return 0
-  return 100 * (0.65 * direction / directionWeight + 0.35 * position / positionWeight)
+  const bodyScore = 0.65 * direction / directionWeight + 0.35 * position / positionWeight
+  if (!options.hands || !a.hands.length) return 100 * bodyScore
+  const handWeight = options.handPriority ? 0.76 : 0.22
+  const gestureScore = handSimilarity(a.hands, b.hands)
+  return 100 * (bodyScore * (1 - handWeight) + gestureScore * handWeight)
 }
 
 export function prepareCandidate<T extends Pose & { id: string }>(candidate: T) {
@@ -126,6 +132,10 @@ export function hasTrackablePose(pose: Pose) {
 }
 
 export function motionBetween(a: Pose, b: Pose) {
+  if (!a.landmarks.length || !b.landmarks.length) {
+    if (a.landmarks.length !== b.landmarks.length) return Infinity
+    return 1 - handSimilarity(gestures(a), gestures(b))
+  }
   const first = measurePose(a)
   const second = measurePose(b)
   if (!first || !second) return Infinity

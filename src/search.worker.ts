@@ -1,3 +1,4 @@
+import { gestures, handSimilarity } from './gesture'
 import { prepareCandidate, preparePose, scorePrepared } from './poseMath'
 import type { MatchOptions, Pose, Ranking } from './types'
 
@@ -16,7 +17,8 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
   }
   const query = preparePose(data.pose)
   const top: Ranking[] = []
-  if (query) {
+  const hands = gestures(data.pose)
+  if (query || (data.options.handPriority && hands.length)) {
     const entries = [...index.values()]
     if (!data.exhaustive && entries.length > 280) {
       const budget = 220
@@ -32,7 +34,14 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
       entries.splice(0, entries.length, ...candidates.values())
     }
     for (const entry of entries) {
-      const result = scorePrepared(query, entry, data.options)
+      let result: Ranking
+      if (query) {
+        result = scorePrepared(query, entry, data.options)
+      } else {
+        const normal = handSimilarity(hands, entry.normal?.hands ?? [])
+        const mirrored = handSimilarity(hands, entry.mirrored?.hands ?? [])
+        result = { id: entry.id, score: 100 * Math.max(normal, mirrored), flipped: mirrored > normal }
+      }
       if (result.score <= 0 || (top.length >= 5 && result.score <= top[4].score)) continue
       top.push(result)
       top.sort((a, b) => b.score - a.score)
