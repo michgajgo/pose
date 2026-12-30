@@ -131,7 +131,7 @@ export function hasTrackablePose(pose: Pose) {
     .filter(([a, b]) => isVisible(pose.landmarks[a]) && isVisible(pose.landmarks[b])).length >= 2
 }
 
-export function motionBetween(a: Pose, b: Pose) {
+export function motionBetween(a: Pose, b: Pose, compareShape = false) {
   if (a.tip && b.tip) return Math.hypot(a.tip.x - b.tip.x, a.tip.y - b.tip.y)
   if (!a.landmarks.length || !b.landmarks.length) {
     if (a.landmarks.length !== b.landmarks.length) return Infinity
@@ -143,8 +143,15 @@ export function motionBetween(a: Pose, b: Pose) {
   const upper = first.upperBodyOnly || second.upperBodyOnly
   const indices = upper ? [11, 12, 13, 14, 15, 16] : [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
   const scale = (first.scale + second.scale) / 2
+  // During a lock, compare the posture independently of camera translation and zoom.
+  const relative = (body: NonNullable<typeof first>, i: number) => ({
+    ...body.points[i],
+    x: (body.points[i].x - body.shoulders.x) / body.scale,
+    y: (body.points[i].y - body.shoulders.y) / body.scale,
+  })
   const distances = indices.filter(i => isVisible(first.points[i]) && isVisible(second.points[i]))
-    .map(i => distance(first.points[i], second.points[i]) / scale)
+    .map(i => compareShape ? distance(relative(first, i), relative(second, i))
+      : distance(first.points[i], second.points[i]) / scale)
   if (distances.length < 4) return Infinity
   const mean = distances.reduce((sum, value) => sum + value, 0) / distances.length
   return mean * 0.7 + Math.max(...distances) * 0.3

@@ -32,5 +32,6 @@ it('unlocks after a sustained finger direction change', () => {
   fsm.search(point(0.04, 0))
   fsm.lock()
   fsm.update(point(0, 0.04), 250)
-  expect(fsm.update(point(0, 0.04), 450)).toBe('TRACKING')
+  expect(fsm.update(point(0, 0.04), 450)).toBe('LOCKED')
+  expect(fsm.update(point(0, 0.04), 560)).toBe('TRACKING')
 })

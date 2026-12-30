@@ -1,6 +1,6 @@
 import { gestures } from './gesture'
 import type { HandPoint } from './gesture'
-import type { Pose, Ranking, Subject, SubjectKind } from './types'
+import type { Pose, Ranking, Subject } from './types'
 
 // Project the tip through the same centered object-fit: cover crop as the video.
 export function screenTip(pose: Pose, panelAspect: number, mirror: boolean): HandPoint | undefined {
@@ -14,15 +14,17 @@ export function screenTip(pose: Pose, panelAspect: number, mirror: boolean): Han
   return { x: mirror ? 1 - x : x, y }
 }
 
-export function positionMatch(entry: { id: string; subjects?: Subject[] }, tip: HandPoint, kind: SubjectKind): Ranking | undefined {
+export function isPerson(box: Subject) {
+  return box.label === 'person' && box.confidence >= 0.5 && box.w * box.h >= 0.04
+}
+
+export function positionMatch(entry: { id: string; subjects?: Subject[] }, tip: HandPoint): Ranking | undefined {
   let best: Ranking | undefined
-  const subjects = entry.subjects ?? []
+  const subjects = (entry.subjects ?? []).filter(isPerson)
   const dominant = Math.max(0, ...subjects.map(box => box.w * box.h * box.confidence))
   for (const subject of subjects) {
     // Ignore small background detections and uncertain labels.
-    if (subject.confidence < 0.54 || subject.w * subject.h * subject.confidence < dominant * 0.24) continue
-    const person = subject.label === 'person'
-    if ((kind === 'person' && !person) || (kind === 'object' && person)) continue
+    if (subject.w * subject.h * subject.confidence < dominant * 0.24) continue
     const gap = Math.hypot(tip.x - subject.x, tip.y - subject.y)
     // Favour natural composition, with confidence breaking near ties.
     const score = 100 * Math.exp(-3 * gap) * (0.75 + 0.25 * subject.confidence)

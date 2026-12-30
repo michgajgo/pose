@@ -1,5 +1,5 @@
 import './style.css'
-import { placePhoto, screenTip } from './positionMatch'
+import { isPerson, placePhoto, screenTip } from './positionMatch'
 import { analyzePhoto, detectSubjects } from './subjects'
 import { searchTerms } from './gesture'
 import { canvasBlob, exportCollage, snapshot } from './collageExport'
@@ -10,7 +10,7 @@ import { fetchCandidate, makeProvider } from './searchProvider'
 import type { ImageSearchProvider, ProviderKind } from './searchProvider'
 import { StillnessFsm } from './stillnessFsm'
 import type { Phase } from './stillnessFsm'
-import type { Pose, Ranking, Reference, SubjectKind } from './types'
+import type { Pose, Ranking, Reference } from './types'
 import { icon, markup } from './view'
 
 function el<T extends HTMLElement = HTMLElement>(id: string) {
@@ -39,7 +39,7 @@ const fsm = new StillnessFsm()
 const person = new PersonTracker()
 const search = new Worker(new URL('./search.worker.ts', import.meta.url), { type: 'module' })
 const options = { ...defaultMatchOptions }
-const defaults = { hold: 750, sensitivity: 5, mirror: true, face: true, handPriority: false, subjectKind: 'all' as SubjectKind, offline: false }
+const defaults = { hold: 750, sensitivity: 5, mirror: true, face: true, handPriority: false, offline: false }
 
 function readPrefs() {
   try {
@@ -78,7 +78,6 @@ let lastHand = 0
 let lastHands: Pose['hands']
 let handSeen = 0
 let lastBrightness = 0
-let lastSearch = 0
 let cpuRetried = false
 let slowFrames = 0
 let inferenceGap = 32
@@ -87,11 +86,8 @@ let lockedFrame: HTMLCanvasElement | null = null
 let lockedPose: Pose | null = null
 let rank: Ranking[] = []
 let selectedId = ''
-let liveToken = 0
-let fullToken = 0
 let serial = 0
-let searchVersion = 0
-let challenger = { id: '', count: 0 }
+let pending: { token: number; pose: Pose; frame: HTMLCanvasElement | null } | null = null
 let lastDisplayKey = ''
 let lastStripKey = ''
 let importing = false
@@ -120,8 +116,6 @@ function updatePrefs() {
   fsm.config.threshold = 0.22 + (prefs.sensitivity - 5) * 0.028
   options.face = prefs.face
   options.hands = true
-  options.subjectKind = prefs.subjectKind
-  el<HTMLSelectElement>('subject-kind').value = prefs.subjectKind
   el('hand-mode').setAttribute('aria-pressed', String(prefs.handPriority))
   el('pose-mode').setAttribute('aria-pressed', String(!prefs.handPriority))
   const hold = (prefs.hold / 1000).toFixed(3).replace(/0$/, '')
@@ -175,7 +169,7 @@ function targetMirror(item: Ranking | undefined) {
 
 function placement() {
   const subject = rank.find(result => result.id === selectedId)?.subject
-  const tip = (lockedPose ?? currentPose)?.tip
+  const tip = lockedPose?.tip
   if (!prefs.handPriority || !subject || !tip) return
   const panel = el('reference-surface')
   if (!panel.clientHeight || !panel.clientWidth) return
@@ -187,7 +181,11 @@ function fitReference() {
   const panel = el('reference-surface')
   if (!ref || !panel.clientHeight) return
   const position = placement()
+  const label = el('position-detail')
+  label.hidden = !position
   if (position) {
+    const { x, y } = position.tip
+    label.textContent = '가로 ' + (100 * x).toFixed(1) + '% · 세로 ' + (100 * y).toFixed(1) + '%'
     const box = placePhoto(ref.aspect, position.subject, position.tip, panel.clientWidth, panel.clientHeight)
     matchImage.classList.remove('fit')
     Object.assign(matchImage.style, {
@@ -250,9 +248,9 @@ function renderMatches() {
       button?.focus({ preventScroll: true })
     }
   }
-  const query = fsm.phase === 'LOCKED' ? lockedPose : currentPose
+  const query = lockedPose ?? currentPose
   el('hint').querySelector('span')!.textContent = prefs.handPriority
-    ? '검지 끝과 같은 위치에 사람이나 물건의 중심을 맞춰요.'
+    ? '사람의 중심을 검지 끝에 맞춰요. 위치는 화면 왼쪽 위에서 잰 가로·세로 비율이에요.'
     : query && item && reference
     ? poseHint(query, reference, item.flipped, options)
     : '카메라를 켜면 자세 차이 힌트를 볼 수 있어요.'
@@ -289,7 +287,9 @@ function candidateButton(reference: Reference, result: Ranking | undefined, sele
 }
 
 function updateIndex() {
-  references = new Map([...builtins, ...personal, ...external].map(ref => [ref.id, ref]))
+  references = new Map([...builtins, ...personal, ...external]
+    .filter(ref => ref.subjects?.some(isPerson))
+    .map(ref => [ref.id, ref]))
   rank = rank.filter(result => references.has(result.id))
   if (!references.has(selectedId)) selectedId = ''
   search.postMessage({
@@ -301,68 +301,42 @@ function updateIndex() {
   if (library.open) renderLibrary()
 }
 
-function postSearch(pose: Pose, exhaustive: boolean) {
-  const token = ++serial
-  if (exhaustive) fullToken = token
-  else liveToken = token
-  search.postMessage({ type: 'search', token, pose, options, exhaustive, preferred: rank.map(item => item.id) })
-}
-
-function retainLeader(next: Ranking[]) {
-  const first = next[0]
-  const prior = next.find(item => item.id === rank[0]?.id)
-  if (!first || !prior || first.id === prior.id) {
-    challenger = { id: '', count: 0 }
-    return next
-  }
-  challenger = challenger.id === first.id ? { id: first.id, count: challenger.count + 1 } : { id: first.id, count: 1 }
-  if (first.score - prior.score >= 4 || challenger.count >= 3) return next
-  return [prior, ...next.filter(item => item.id !== prior.id)]
-}
-
+// Commit the photo, placement and export frame together, once per settled pose.
 search.onmessage = ({ data }: MessageEvent<{ token: number; top: Ranking[] }>) => {
-  const matchingFull = data.token === fullToken
-  const matchingLive = data.token === liveToken
-  if (!matchingFull && !matchingLive) return
-  if (matchingLive) liveToken = 0
-  if (matchingFull) {
-    fullToken = 0
-    if (fsm.phase !== 'SEARCHING' && fsm.phase !== 'LOCKED') return
-    rank = data.top.filter(item => references.has(item.id))
-    selectedId = rank[0]?.id ?? ''
-    if (rank.length) fsm.lock()
-    else {
-      announce(prefs.handPriority ? '이 위치에 맞는 사진을 찾지 못했어요.' : '비교할 관절이 부족해요. 어깨와 팔이 잘 보이게 서 주세요.')
-      resetSearch()
-    }
-  } else {
-    if (fsm.phase === 'SEARCHING' || fsm.phase === 'LOCKED' || !currentPose) return
-    const previousLeader = rank[0]?.id
-    rank = retainLeader(data.top.filter(item => references.has(item.id)))
-    if (selectedId === previousLeader || !rank.some(item => item.id === selectedId)) selectedId = rank[0]?.id ?? ''
+  if (!pending || data.token !== pending.token || fsm.phase !== 'SEARCHING') return
+  const next = data.top.filter(item => references.has(item.id))
+  if (!next.length) {
+    resetSearch(true)
+    announce(prefs.handPriority ? '이 위치에 맞는 사진을 찾지 못했어요.' : '비교할 관절이 부족해요. 어깨와 팔이 잘 보이게 서 주세요.')
+    return
   }
+  rank = next
+  selectedId = next[0].id
+  lockedPose = pending.pose
+  lockedFrame = pending.frame
+  pending = null
+  fsm.lock()
   renderMatches()
   renderCamera()
 }
 
 search.onerror = () => {
-  resetSearch()
+  resetSearch(true)
   announce('검색 처리를 시작하지 못했어요. 페이지를 새로고침해 주세요.')
 }
 
-function resetSearch() {
-  ++searchVersion
+function resetSearch(keepPhoto = false) {
+  pending = null
   webController?.abort()
   webController = null
   webTask = null
-  fullToken = 0
-  liveToken = 0
-  rank = []
-  selectedId = ''
-  lockedFrame = null
-  lockedPose = null
+  if (!keepPhoto) {
+    rank = []
+    selectedId = ''
+    lockedFrame = null
+    lockedPose = null
+  }
   fsm.reset()
-  challenger = { id: '', count: 0 }
   renderCamera()
   renderMatches()
 }
@@ -399,7 +373,7 @@ async function fetchWeb(query: string) {
           const pose = await analyzePhoto(image, positionOnly)
           if (webController !== controller) return
           if (pose && (positionOnly || pose.landmarks.length)) {
-            batch.push({ ...pose, ...item, src: URL.createObjectURL(download.value), source: 'web' })
+            batch.push({ ...pose, ...item, src: URL.createObjectURL(await canvasBlob(image, 'image/webp', 0.92)), source: 'web' })
           }
           else skipped++
         } catch {
@@ -438,22 +412,18 @@ async function fetchWeb(query: string) {
 }
 
 async function finishSearch(pose: Pose) {
-  const version = ++searchVersion
   fsm.search(pose)
-  lockedPose = pose
-  lockedFrame = snapshot(video)
+  const request = { token: ++serial, pose, frame: snapshot(video) }
+  pending = request
   renderCamera()
-  renderMatches()
-  postSearch(pose, true)
-  if (!provider) return
-  const terms = pose.tip
-    ? { all: 'street photography', person: 'standing athlete', object: 'everyday objects' }[prefs.subjectKind]
-    : searchTerms(pose, true)
-  const query = service === 'commons' ? terms : [terms, webQuery].filter(Boolean).join(' ')
-  await fetchWeb(query)
-  if (version === searchVersion && lockedPose === pose && external.length && selectedId === rank[0]?.id) {
-    postSearch(pose, true)
+  if (provider) {
+    const terms = pose.tip ? 'standing athlete' : searchTerms(pose, true)
+    const query = service === 'commons' ? terms : [terms, webQuery].filter(Boolean).join(' ')
+    // Slow web results join the index for future poses, never replace a displayed match.
+    await Promise.race([fetchWeb(query), new Promise(resolve => setTimeout(resolve, 1200))])
   }
+  if (pending !== request || fsm.phase !== 'SEARCHING') return
+  search.postMessage({ type: 'search', token: request.token, pose, options })
 }
 
 function stopCamera() {
@@ -628,7 +598,6 @@ function detectFrame(now: number) {
   if (currentPose) {
     missingSince = 0
     setBanner('')
-    if (prefs.handPriority && !lockedPose) fitReference()
   } else {
     missingSince ||= now
     if (now - missingSince > 330 && now - lastBrightness > 650) {
@@ -637,20 +606,11 @@ function detectFrame(now: number) {
         ? '화면이 어두워요. 조금 더 밝은 곳에서 시도해 보세요.'
         : prefs.handPriority ? '손과 손가락이 화면 안에 보이게 해 주세요.' : '사람이 감지되지 않아요. 어깨와 팔이 화면 안에 들어오게 서 보세요.')
     }
-    if (now - missingSince > 850 && fsm.phase !== 'LOCKED' && fsm.phase !== 'SEARCHING' && rank.length) {
-      rank = []
-      selectedId = ''
-      renderMatches()
-    }
   }
   const before = fsm.phase
   if (references.size) fsm.update(currentPose, now)
-  if (fsm.phase === 'TRACKING' && (before === 'LOCKED' || before === 'SEARCHING')) resetSearch()
+  if (before === 'SEARCHING' && fsm.phase !== 'SEARCHING') pending = null
   if (currentPose && fsm.phase === 'SEARCHING' && before !== 'SEARCHING') void finishSearch(currentPose)
-  if (currentPose && (fsm.phase === 'TRACKING' || fsm.phase === 'HOLDING') && !liveToken && now - lastSearch >= 155 && references.size) {
-    lastSearch = now
-    postSearch(currentPose, false)
-  }
   if (fsm.phase !== phaseRendered || now - renderedPoseAt > 95) {
     phaseRendered = fsm.phase
     renderedPoseAt = now
@@ -750,7 +710,7 @@ async function importPhotos(files: File[]) {
       await new Promise(resolve => setTimeout(resolve, 0))
     }
     const summary = ['사진 ' + added + '개 추가']
-    if (noPose) summary.push('사람·물건 미감지 ' + noPose + '개')
+    if (noPose) summary.push('사람 미감지 ' + noPose + '개')
     if (unreadable) summary.push('파일을 읽을 수 없음 ' + unreadable + '개')
     if (unsaved) summary.push('브라우저 저장 실패 ' + unsaved + '개')
     announce(summary.join(' · '))
@@ -830,7 +790,7 @@ el('switch-camera').addEventListener('click', () => {
 
 manual.addEventListener('click', () => {
   settings.close()
-  if (fsm.phase === 'LOCKED' || fsm.phase === 'SEARCHING') resetSearch()
+  if (fsm.phase === 'LOCKED' || fsm.phase === 'SEARCHING') resetSearch(true)
   else if (currentPose && references.size) void finishSearch(currentPose)
 })
 
@@ -916,14 +876,6 @@ el<HTMLInputElement>('face-weight').addEventListener('change', event => {
   updatePrefs()
   resetSearch()
 })
-el<HTMLSelectElement>('subject-kind').addEventListener('change', event => {
-  prefs.subjectKind = (event.target as HTMLSelectElement).value as SubjectKind
-  if (prefs.handPriority) {
-    currentPose = null
-    resetSearch()
-  }
-  updatePrefs()
-})
 el('settings-open').addEventListener('click', () => settings.showModal())
 el('library-open').addEventListener('click', () => {
   el('library-status').textContent = ''
@@ -995,21 +947,15 @@ el('connect-provider').addEventListener('click', () => {
   }
 })
 
-new ResizeObserver(() => {
-  if (prefs.handPriority && (currentPose || lockedPose)) {
-    currentPose = null
-    resetSearch()
-  }
-  fitReference()
-}).observe(el('reference-surface'))
+new ResizeObserver(fitReference).observe(el('reference-surface'))
 window.addEventListener('pagehide', stopCamera)
 updatePrefs()
 updateProviderFields()
 
-void fetch(asset('pose-index.json?v=positions-1')).then(async response => {
+void fetch(asset('pose-index.json?v=people-2')).then(async response => {
   if (!response.ok) throw new Error('기본 인덱스를 읽을 수 없어요.')
   const data = await response.json() as Reference[]
-  builtins = data.filter(entry => Array.isArray(entry.landmarks) && (entry.landmarks.length === 33 || entry.subjects?.length))
+  builtins = data.filter(entry => Array.isArray(entry.landmarks) && entry.landmarks.length === 33)
     .map(entry => ({ ...entry, src: asset(entry.src) }))
 }).catch(() => announce('기본 포즈를 불러오지 못했어요. 내 사진을 추가해서 비교할 수 있어요.'))
   .finally(() => {
@@ -1024,7 +970,7 @@ void readPhotos().then(async store => {
     if (!stored) continue
     try {
       ref.subjects = await detectSubjects(await downsizePhoto(stored.blob))
-    } catch { /* Older photos remain available for pose matching. */ }
+    } catch { /* Skip unverified legacy entries without removing them from storage. */ }
   }
   if (store.some(item => !item.subjects)) updateIndex()
 }).catch(() => announce('브라우저가 사진 저장소를 열 수 없어요.'))

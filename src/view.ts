@@ -19,6 +19,7 @@ export function markup() {
   <section class="panel" id="reference-surface" aria-label="매칭 사진">
     <img id="match-image" alt="" hidden>
     <p id="no-reference">사진을 불러오는 중이에요.</p>
+    <output id="position-detail" aria-label="인물 중심 위치" hidden></output>
     <a id="reference-credit" rel="noopener noreferrer" target="_blank" hidden></a>
   </section>
 </main>
@@ -63,8 +64,6 @@ export function markup() {
     <div class="settings-block">
       <h3>비교에 반영</h3>
       <label class="check-label"><input type="checkbox" id="face-weight" checked> 얼굴 기울기</label>
-      <label class="field-label" for="subject-kind">손끝 위치에 맞출 대상</label>
-      <select id="subject-kind"><option value="all">사람과 물건</option><option value="person">사람만</option><option value="object">물건만</option></select>
     </div>
     <div class="settings-block">
       <h3>외부 후보 검색</h3>

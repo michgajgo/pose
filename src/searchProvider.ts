@@ -143,13 +143,9 @@ interface CommonsPage {
 
 export function commonsProvider(): ImageSearchProvider {
   const cursors = new Map<string, string>()
-  const objectCategories = ['Bicycles', 'Coffee cups', 'Clocks', 'Chairs', 'Sailboats', 'Apples']
-  let categoryIndex = 0
   return {
     async search(query, signal) {
-      const category = query === 'everyday objects'
-        ? objectCategories[categoryIndex++ % objectCategories.length]
-        : commonsCategories[query] ?? 'People pointing'
+      const category = commonsCategories[query] ?? 'People pointing'
       const url = new URL('https://commons.wikimedia.org/w/api.php')
       url.search = new URLSearchParams({
         action: 'query', generator: 'categorymembers', gcmtype: 'file',

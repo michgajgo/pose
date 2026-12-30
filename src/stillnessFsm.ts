@@ -1,15 +1,21 @@
-import { gestures, handSimilarity } from './gesture'
 import { motionBetween } from './poseMath'
 import type { Pose } from './types'
 
 export type Phase = 'TRACKING' | 'HOLDING' | 'SEARCHING' | 'LOCKED'
 export interface StillnessConfig { holdMs: number; threshold: number }
 
+function differentPose(anchor: Pose, pose: Pose) {
+  const motion = motionBetween(anchor, pose, true)
+  // A lost joint or an occluded hand is not a change of pose.
+  return Number.isFinite(motion) && motion > (anchor.tip ? 0.065 : 0.24)
+}
+
 export class StillnessFsm {
   phase: Phase = 'TRACKING'
   progress = 0
   private previous: Pose | null = null
   private anchor: Pose | null = null
+  private displayed: Pose | null = null
   private timestamp = 0
   private stableSince = 0
   private speed = 0
@@ -18,6 +24,11 @@ export class StillnessFsm {
   constructor(public config: StillnessConfig = { holdMs: 750, threshold: 0.22 }) {}
 
   reset() {
+    this.displayed = null
+    this.track()
+  }
+
+  private track() {
     this.phase = 'TRACKING'
     this.progress = 0
     this.previous = null
@@ -28,17 +39,21 @@ export class StillnessFsm {
 
   search(pose: Pose) {
     this.anchor = pose
+    this.movingSince = null
     this.phase = 'SEARCHING'
     this.progress = 1
   }
 
   lock() {
-    if (this.phase === 'SEARCHING') this.phase = 'LOCKED'
+    if (this.phase !== 'SEARCHING') return
+    this.displayed = this.anchor
+    this.phase = 'LOCKED'
   }
 
   update(pose: Pose | null, now: number): Phase {
     if (!pose) {
-      if (this.phase === 'TRACKING' || this.phase === 'HOLDING') this.reset()
+      this.movingSince = null
+      if (this.phase === 'TRACKING' || this.phase === 'HOLDING') this.track()
       return this.phase
     }
     const seconds = (now - this.timestamp) / 1000
@@ -46,14 +61,20 @@ export class StillnessFsm {
     this.previous = pose
     this.timestamp = now
     if ((this.phase === 'LOCKED' || this.phase === 'SEARCHING') && this.anchor) {
-      const handChange = !pose.tip && (this.anchor.hands?.length || pose.hands?.length)
-        && handSimilarity(gestures(this.anchor), gestures(pose)) < 0.79
-      if (handChange || motionBetween(this.anchor, pose) > (pose.tip ? 0.04 : 0.26)) {
+      if (seconds > 0.55 || seconds <= 0) this.movingSince = null
+      if (differentPose(this.anchor, pose)) {
         this.movingSince ??= now
-        if (now - this.movingSince >= 140) this.reset()
+        if (now - this.movingSince >= 300) this.track()
       } else {
         this.movingSince = null
       }
+      return this.phase
+    }
+    // Moving away and returning without settling must not rerun the same search.
+    if (this.displayed && !differentPose(this.displayed, pose)) {
+      this.anchor = this.displayed
+      this.phase = 'LOCKED'
+      this.progress = 1
       return this.phase
     }
     if (!previous || seconds > 0.55 || seconds <= 0) {
@@ -62,12 +83,10 @@ export class StillnessFsm {
       this.progress = 0
       return this.phase
     }
-    const handMoved = !pose.tip && previous.hands?.length && pose.hands?.length
-      && handSimilarity(gestures(previous), gestures(pose)) < 0.84
-    const instant = handMoved ? 1 : motionBetween(previous, pose) / seconds
+    const instant = motionBetween(previous, pose) / seconds
     const alpha = 1 - Math.exp(-seconds / 0.11)
     this.speed = Number.isFinite(instant) ? this.speed * (1 - alpha) + instant * alpha : this.config.threshold * 2
-    const drifted = this.anchor?.tip && pose.tip && motionBetween(this.anchor, pose) > 0.035
+    const drifted = this.anchor && motionBetween(this.anchor, pose) > (pose.tip ? 0.035 : 0.16)
     if (this.speed > this.config.threshold || drifted) {
       this.anchor = null
       this.phase = 'TRACKING'

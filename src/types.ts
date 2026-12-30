@@ -7,7 +7,6 @@ export interface Landmark {
   visibility: number
 }
 
-export type SubjectKind = 'all' | 'object' | 'person'
 export interface Subject extends HandPoint {
   label: string
   w: number
@@ -44,5 +43,4 @@ export interface Ranking {
 export interface MatchOptions {
   face: boolean
   hands: boolean
-  subjectKind?: SubjectKind
 }

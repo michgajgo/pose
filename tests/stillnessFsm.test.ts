@@ -24,7 +24,40 @@ describe('automatic search', () => {
     fsm.lock()
     expect(fsm.update(pose(), 900)).toBe('LOCKED')
     expect(fsm.update(pose(0.3), 1000)).toBe('LOCKED')
-    expect(fsm.update(pose(0.3), 1150)).toBe('TRACKING')
+    expect(fsm.update(pose(0.3), 1150)).toBe('LOCKED')
+    expect(fsm.update(pose(0.3), 1300)).toBe('TRACKING')
+    fsm.update(pose(0.3), 1350)
+    fsm.update(pose(0.3), 1400)
+    fsm.update(pose(0.3), 1800)
+    expect(fsm.update(pose(0.3), 2150)).toBe('SEARCHING')
+  })
+
+  it('keeps the photo through missing hands, lost joints, zoom and translation', () => {
+    const fsm = new StillnessFsm()
+    fsm.search({ ...pose(), hands: [Array(21).fill({x: .2, y: .3})] })
+    fsm.lock()
+    const moved = pose()
+    for (const p of moved.landmarks) {
+      p.x = p.x * .8 + .23
+      p.y = p.y * .8 + .1
+    }
+    const hidden = pose()
+    hidden.landmarks[11].visibility = 0
+    for (const [i, input] of [pose(), pose(), moved, moved, hidden, hidden, null, pose()].entries()) {
+      expect(fsm.update(input, 350 * i)).toBe('LOCKED')
+    }
+  })
+
+  it('does not count lost frames as sustained motion or search again after a brief excursion', () => {
+    const fsm = new StillnessFsm()
+    fsm.search(pose())
+    fsm.lock()
+    fsm.update(pose(.3), 100)
+    fsm.update(null, 150)
+    expect(fsm.update(pose(.3), 450)).toBe('LOCKED')
+    expect(fsm.update(pose(.3), 800)).toBe('TRACKING')
+    expect(fsm.update(pose(), 900)).toBe('LOCKED')
+    expect(fsm.update(pose(), 1900)).toBe('LOCKED')
   })
 
   it('discards a partial hold after detection is lost', () => {
