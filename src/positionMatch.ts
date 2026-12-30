@@ -3,15 +3,19 @@ import type { HandPoint } from './gesture'
 import type { Pose, Ranking, Subject } from './types'
 
 // Project the tip through the same centered object-fit: cover crop as the video.
-export function screenTip(pose: Pose, panelAspect: number, mirror: boolean): HandPoint | undefined {
-  const hands = gestures(pose)
-  const finger = hands.find(hand => hand.extended[0] && !hand.extended.slice(1).some(Boolean))
-    ?? hands.find(hand => hand.extended[0]) ?? hands[0]
-  if (!finger) return
-  const x = 0.5 + (finger.x - 0.5) * Math.max(1, pose.aspect / panelAspect)
-  const y = 0.5 + (finger.y - 0.5) * Math.max(1, panelAspect / pose.aspect)
-  if (x < 0 || x > 1 || y < 0 || y > 1) return
-  return { x: mirror ? 1 - x : x, y }
+export function screenTip(pose: Pose, panelAspect: number, mirror: boolean, previous?: HandPoint): HandPoint | undefined {
+  const visible = gestures(pose).flatMap(hand => {
+    const x = 0.5 + (hand.x - 0.5) * Math.max(1, pose.aspect / panelAspect)
+    const y = 0.5 + (hand.y - 0.5) * Math.max(1, panelAspect / pose.aspect)
+    if (x < 0 || x > 1 || y < 0 || y > 1) return []
+    const tip = { x: mirror ? 1 - x : x, y }
+    const pointing = hand.extended[0] && !hand.extended.slice(1).some(Boolean)
+    const priority = pointing ? 2 : hand.extended[0] ? 1 : 0
+    // HandLandmarker can reverse the order of two hands between frames.
+    const gap = previous ? Math.hypot(tip.x - previous.x, tip.y - previous.y) : tip.x
+    return [{ tip, priority, gap }]
+  })
+  return visible.sort((a, b) => b.priority - a.priority || a.gap - b.gap)[0]?.tip
 }
 
 export function isPerson(box: Subject) {

@@ -7,7 +7,7 @@ export interface StillnessConfig { holdMs: number; threshold: number }
 function differentPose(anchor: Pose, pose: Pose) {
   const motion = motionBetween(anchor, pose, true)
   // A lost joint or an occluded hand is not a change of pose.
-  return Number.isFinite(motion) && motion > (anchor.tip ? 0.065 : 0.24)
+  return Number.isFinite(motion) && motion > (anchor.tip ? 0.12 : 0.36)
 }
 
 export class StillnessFsm {
@@ -20,6 +20,7 @@ export class StillnessFsm {
   private stableSince = 0
   private speed = 0
   private movingSince: number | null = null
+  private changedFrames = 0
 
   constructor(public config: StillnessConfig = { holdMs: 750, threshold: 0.22 }) {}
 
@@ -63,8 +64,12 @@ export class StillnessFsm {
     if ((this.phase === 'LOCKED' || this.phase === 'SEARCHING') && this.anchor) {
       if (seconds > 0.55 || seconds <= 0) this.movingSince = null
       if (differentPose(this.anchor, pose)) {
-        this.movingSince ??= now
-        if (now - this.movingSince >= 300) this.track()
+        if (this.movingSince === null) {
+          this.movingSince = now
+          this.changedFrames = 0
+        }
+        this.changedFrames++
+        if (this.changedFrames >= 3 && now - this.movingSince >= 450) this.track()
       } else {
         this.movingSince = null
       }

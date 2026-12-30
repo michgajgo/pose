@@ -5,7 +5,7 @@ import { searchTerms } from './gesture'
 import { canvasBlob, exportCollage, snapshot } from './collageExport'
 import { defaultMatchOptions, poseHint } from './poseMath'
 import { clearPhotos, deletePhoto, photoReference, readPhotos, savePhoto } from './poseStore'
-import { asset, downsizePhoto, enhanceLiveHands, getTracker, loadHands, openCamera, PersonTracker, retryOnCpu } from './poseTracker'
+import { asset, downsizePhoto, enhanceLiveHands, getTracker, imageFromUrl, loadHands, openCamera, PersonTracker, retryOnCpu } from './poseTracker'
 import { fetchCandidate, makeProvider } from './searchProvider'
 import type { ImageSearchProvider, ProviderKind } from './searchProvider'
 import { StillnessFsm } from './stillnessFsm'
@@ -21,6 +21,7 @@ el('app').innerHTML = markup()
 
 const video = el<HTMLVideoElement>('camera')
 const cameraStage = el('camera-stage')
+const photoPin = el<HTMLButtonElement>('photo-pin')
 const matchImage = el<HTMLImageElement>('match-image')
 const candidateStrip = el('candidates')
 const cameraStart = el<HTMLButtonElement>('camera-start')
@@ -55,7 +56,7 @@ let builtins: Reference[] = []
 let personal: Reference[] = []
 let external: Reference[] = []
 let references = new Map<string, Reference>()
-let indexLoading = true
+let pinned = false
 let service: ProviderKind = prefs.offline ? 'off' : 'commons'
 let provider: ImageSearchProvider | null = makeProvider(service, '')
 providerSelect.value = service
@@ -159,7 +160,8 @@ function renderCamera() {
 }
 
 function shownReference() {
-  return references.get(selectedId) ?? references.get(rank[0]?.id ?? '') ?? references.values().next().value as Reference | undefined
+  if (!lockedPose || !rank.some(result => result.id === selectedId)) return
+  return references.get(selectedId)
 }
 
 function targetMirror(item: Ranking | undefined) {
@@ -203,21 +205,27 @@ function fitReference() {
 function renderMatches() {
   const reference = shownReference()
   const pool = [...references.values()].filter(ref => prefs.handPriority ? ref.subjects?.length : ref.landmarks.length)
-  const examples = pool.slice(0, 5)
-  if (reference && !examples.includes(reference)) examples.splice(0, 1, reference)
-  const items: Array<{ ref: Reference; result?: Ranking }> = rank.length
-    ? rank.flatMap(result => {
-      const ref = references.get(result.id)
-      return ref ? [{ ref, result }] : []
-    })
-    : examples.map(ref => ({ ref }))
+  const items = rank.flatMap(result => {
+    const ref = references.get(result.id)
+    return ref ? [{ ref, result }] : []
+  })
   const item = rank.find(candidate => candidate.id === reference?.id)
   const noReference = el('no-reference')
-  el('index-count').textContent = pool.length + '장 중 ' + (rank.length ? '매칭 후보' : '기본 사진')
-  matchImage.hidden = !reference
-  noReference.hidden = Boolean(reference)
-  noReference.textContent = indexLoading ? '포즈를 불러오는 중이에요.' : '비교할 포즈가 없어요. 사진을 추가해 주세요.'
-  if (reference) {
+  el('index-count').textContent = pool.length + '장' + (rank.length ? ' 중 매칭 후보' : ' 검색 가능')
+  photoPin.hidden = matchImage.hidden = !reference
+  noReference.hidden = true
+  if (!reference) {
+    lastDisplayKey = ''
+    matchImage.removeAttribute('src')
+    matchImage.removeAttribute('style')
+    matchImage.alt = ''
+    el('position-detail').hidden = true
+    el('position-detail').textContent = ''
+    el('reference-credit').hidden = true
+    el('license').hidden = true
+    el('source-info').textContent = ''
+    setPinned(false)
+  } else {
     const displayKey = [reference.id, reference.src, targetMirror(item), item?.flipped].join('|')
     if (displayKey !== lastDisplayKey) {
       lastDisplayKey = displayKey
@@ -291,7 +299,10 @@ function updateIndex() {
     .filter(ref => ref.subjects?.some(isPerson))
     .map(ref => [ref.id, ref]))
   rank = rank.filter(result => references.has(result.id))
-  if (!references.has(selectedId)) selectedId = ''
+  if (selectedId && !references.has(selectedId)) {
+    selectedId = rank[0]?.id ?? ''
+    if (!selectedId) resetSearch()
+  }
   search.postMessage({
     type: 'index',
     entries: [...references.values()].map(({ id, landmarks, aspect, hands, subjects }) => ({ id, landmarks, aspect, hands, subjects })),
@@ -302,9 +313,20 @@ function updateIndex() {
 }
 
 // Commit the photo, placement and export frame together, once per settled pose.
-search.onmessage = ({ data }: MessageEvent<{ token: number; top: Ranking[] }>) => {
+search.onmessage = async ({ data }: MessageEvent<{ token: number; top: Ranking[] }>) => {
   if (!pending || data.token !== pending.token || fsm.phase !== 'SEARCHING') return
+  const request = pending
   const next = data.top.filter(item => references.has(item.id))
+  // Decode before changing the placement so the old image never jumps to the new crop.
+  while (next.length) {
+    const ref = references.get(next[0].id)
+    if (ref) {
+      const ready = await imageFromUrl(ref.src).catch(() => null)
+      if (pending !== request || pinned || fsm.phase !== 'SEARCHING') return
+      if (ready && references.has(ref.id)) break
+    }
+    next.shift()
+  }
   if (!next.length) {
     resetSearch(true)
     announce(prefs.handPriority ? '이 위치에 맞는 사진을 찾지 못했어요.' : '비교할 관절이 부족해요. 어깨와 팔이 잘 보이게 서 주세요.')
@@ -325,7 +347,26 @@ search.onerror = () => {
   announce('검색 처리를 시작하지 못했어요. 페이지를 새로고침해 주세요.')
 }
 
+function setPinned(value: boolean) {
+  pinned = value
+  photoPin.setAttribute('aria-pressed', String(value))
+  photoPin.setAttribute('aria-label', value ? '사진 고정 해제' : '사진 고정')
+  photoPin.querySelector('span')!.hidden = !value
+}
+
+photoPin.addEventListener('click', () => {
+  if (!lockedPose || !shownReference()) return
+  pending = null
+  fsm.reset()
+  fsm.search(lockedPose)
+  fsm.lock()
+  setPinned(!pinned)
+  setBanner('')
+  renderCamera()
+})
+
 function resetSearch(keepPhoto = false) {
+  setPinned(false)
   pending = null
   webController?.abort()
   webController = null
@@ -557,7 +598,7 @@ let renderedPoseAt = 0
 function detectFrame(now: number) {
   if (!stream || !tracker) return
   animationId = requestAnimationFrame(detectFrame)
-  if (prefs.handPriority && now - lastHand < 50) return
+  if (pinned || (prefs.handPriority && now - lastHand < 50)) return
   if (video.readyState < 2 || video.currentTime === lastVideoTime || now - lastInference < inferenceGap) return
   lastInference = now
   lastVideoTime = video.currentTime
@@ -585,7 +626,7 @@ function detectFrame(now: number) {
   }
   if (currentPose && lastHands && now - handSeen < 225) currentPose.hands ??= lastHands
   if (prefs.handPriority && currentPose) {
-    currentPose.tip = screenTip(currentPose, cameraStage.clientWidth / cameraStage.clientHeight, prefs.mirror)
+    currentPose.tip = screenTip(currentPose, cameraStage.clientWidth / cameraStage.clientHeight, prefs.mirror, lockedPose?.tip)
     if (!currentPose.tip) currentPose = null
   }
   const cost = performance.now() - started
@@ -719,10 +760,6 @@ async function importPhotos(files: File[]) {
   } finally {
     importing = false
     updateIndex()
-    if (added && !stream && !rank.length) {
-      selectedId = personal.at(-1)!.id
-      renderMatches()
-    }
   }
 }
 
@@ -804,7 +841,8 @@ candidateStrip.addEventListener('click', event => {
 
 matchImage.addEventListener('load', fitReference)
 matchImage.addEventListener('error', () => {
-  matchImage.hidden = true
+  if (!shownReference()) return
+  photoPin.hidden = matchImage.hidden = true
   const message = el('no-reference')
   message.textContent = '이 이미지에 다시 접근할 수 없어요. 다른 후보를 선택해 주세요.'
   message.hidden = false
@@ -856,6 +894,7 @@ el('mirror').addEventListener('click', () => {
 })
 for (const id of ['pose-mode', 'hand-mode']) {
   el(id).addEventListener('click', () => {
+    if (stream && prefs.handPriority === (id === 'hand-mode')) return
     prefs.handPriority = id === 'hand-mode'
     if (prefs.handPriority && stream && !hands) void enableHands()
     lastHands = undefined
@@ -959,8 +998,8 @@ void fetch(asset('pose-index.json?v=people-2')).then(async response => {
     .map(entry => ({ ...entry, src: asset(entry.src) }))
 }).catch(() => announce('기본 포즈를 불러오지 못했어요. 내 사진을 추가해서 비교할 수 있어요.'))
   .finally(() => {
-    indexLoading = false
     updateIndex()
+    if (!references.size) announce('비교할 인물 사진이 없어요. 사진을 추가해 주세요.')
   })
 void readPhotos().then(async store => {
   personal = [...store.map(photoReference), ...personal.filter(ref => !store.some(item => item.id === ref.id))]

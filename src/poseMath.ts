@@ -144,15 +144,21 @@ export function motionBetween(a: Pose, b: Pose, compareShape = false) {
   const indices = upper ? [11, 12, 13, 14, 15, 16] : [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
   const scale = (first.scale + second.scale) / 2
   // During a lock, compare the posture independently of camera translation and zoom.
+  const commonTorso = isVisible(first.hips) && isVisible(second.hips)
   const relative = (body: NonNullable<typeof first>, i: number) => ({
     ...body.points[i],
-    x: (body.points[i].x - body.shoulders.x) / body.scale,
-    y: (body.points[i].y - body.shoulders.y) / body.scale,
+    x: (body.points[i].x - body.shoulders.x) / (commonTorso ? body.scale : Math.max(body.shoulderWidth, 0.001)),
+    y: (body.points[i].y - body.shoulders.y) / (commonTorso ? body.scale : Math.max(body.shoulderWidth, 0.001)),
   })
   const distances = indices.filter(i => isVisible(first.points[i]) && isVisible(second.points[i]))
     .map(i => compareShape ? distance(relative(first, i), relative(second, i))
       : distance(first.points[i], second.points[i]) / scale)
   if (distances.length < 4) return Infinity
+  // Ignore an isolated jump in one estimated joint unless other joints also move.
+  if (compareShape) {
+    distances.sort((x, y) => y - x)
+    return 0.3 * Math.min(1, distances[0]) + 0.7 * distances[1]
+  }
   const mean = distances.reduce((sum, value) => sum + value, 0) / distances.length
   return mean * 0.7 + Math.max(...distances) * 0.3
 }

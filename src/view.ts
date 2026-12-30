@@ -17,8 +17,11 @@ export function markup() {
     <p id="camera-banner" role="status" hidden></p>
   </section>
   <section class="panel" id="reference-surface" aria-label="매칭 사진">
-    <img id="match-image" alt="" hidden>
-    <p id="no-reference">사진을 불러오는 중이에요.</p>
+    <button id="photo-pin" aria-label="사진 고정" aria-pressed="false" hidden>
+      <img id="match-image" alt="" draggable="false" hidden>
+      <span hidden>고정됨 · 눌러서 해제</span>
+    </button>
+    <p id="no-reference" hidden></p>
     <output id="position-detail" aria-label="인물 중심 위치" hidden></output>
     <a id="reference-credit" rel="noopener noreferrer" target="_blank" hidden></a>
   </section>
@@ -48,6 +51,7 @@ export function markup() {
         <button id="export" class="button" disabled>${icon('download')} 결과 저장</button>
         <button id="manual-search" class="button" disabled><span>지금 찾기</span></button>
       </div>
+      <p class="field-help">오른쪽 사진을 누르면 자세를 바꿔도 사진이 고정돼요. 다시 누르면 자동 검색이 켜져요.</p>
       <h3 id="index-count"></h3>
       <div id="candidates"></div>
       <p id="hint" class="field-help"><span></span></p>

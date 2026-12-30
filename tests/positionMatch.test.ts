@@ -32,14 +32,28 @@ describe('hand position mode', () => {
     }
   })
 
+  it('ignores small shifts and hand detector ordering while locked', () => {
+    const fsm = new StillnessFsm()
+    const tip = {x: 0.4, y: 0.2}
+    fsm.search({ ...portrait, tip })
+    fsm.lock()
+    const other = portrait.hands[0].map(p => ({...p, x: 0.8}))
+    for (let t = 0; t < 3000; t += 100) {
+      const hands = [other, ...portrait.hands]
+      if (t % 200) hands.reverse()
+      expect(screenTip({ ...portrait, hands }, 1, false, tip)).toEqual(tip)
+      expect(fsm.update({ ...portrait, tip: {x: 0.49, y: 0.21} }, t)).toBe('LOCKED')
+    }
+  })
+
   it('unlocks when the tip moves even if the gesture stays the same', () => {
     const fsm = new StillnessFsm()
     fsm.search({ ...portrait, tip: {x: 0.3, y: 0.2} })
     fsm.lock()
-    const moved = { ...portrait, tip: {x: 0.38, y: 0.2} }
+    const moved = { ...portrait, tip: {x: 0.55, y: 0.2} }
     fsm.update(moved, 100)
     expect(fsm.update(moved, 300)).toBe('LOCKED')
-    expect(fsm.update(moved, 420)).toBe('TRACKING')
-    expect(fsm.update({...portrait, tip: {x: 0.32, y: 0.2}}, 500)).toBe('LOCKED')
+    expect(fsm.update(moved, 600)).toBe('TRACKING')
+    expect(fsm.update({...portrait, tip: {x: 0.32, y: 0.2}}, 700)).toBe('LOCKED')
   })
 })

@@ -17,7 +17,10 @@ svg { flex: none; display: block; }
 .split { height: 100dvh; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
 .panel { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; }
 #camera-stage::after { content: ""; position: absolute; right: 0; inset-block: 0; width: 1px; background: #191919; }
-#reference-surface { background: var(--reference-color, #f4f4f4); }
+#reference-surface { background: white; }
+#photo-pin { position: absolute; inset: 0; padding: 0; width: 100%; height: 100%; background: #f4f4f4; overflow: hidden; transform: none; touch-action: manipulation; }
+#photo-pin:focus-visible { outline-offset: -3px; }
+#photo-pin span { position: absolute; bottom: calc(max(10px,env(safe-area-inset-bottom)) + 30px); left: 50%; transform: translateX(-50%); font-size: 12px; color: white; background: #000a; border-radius: 5px; white-space: nowrap; padding: 5px 8px; }
 #match-image, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #match-image.fit { object-fit: contain; }
 .mirrored { transform: scaleX(-1); }
@@ -32,7 +35,7 @@ nav { position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(16px,
 .modes button[aria-pressed=true], .primary, .controls button[aria-pressed=true] { background: #171717; color: white; }
 .modes button[aria-pressed=true]:hover, .primary:hover:not(:disabled) { background: #333; }
 #settings-open { width: 40px; align-items: center; justify-content: center; }
-#position-detail { position: absolute; top: max(12px,env(safe-area-inset-top)); right: 10px; max-width: calc(100% - 20px); padding: 5px 8px; border-radius: 5px; background: #000a; color: white; font-size: clamp(10px,2.7vw,12px); font-variant-numeric: tabular-nums; pointer-events: none; }
+#position-detail { z-index: 1; position: absolute; top: max(12px,env(safe-area-inset-top)); right: 10px; max-width: calc(100% - 20px); padding: 5px 8px; border-radius: 5px; background: #000a; color: white; font-size: clamp(10px,2.7vw,12px); font-variant-numeric: tabular-nums; pointer-events: none; }
 @media (max-width: 360px) { #position-detail { top: calc(max(8px,env(safe-area-inset-top)) + 42px); } }
 #reference-credit { position: absolute; bottom: max(10px,env(safe-area-inset-bottom)); right: 10px; max-width: calc(100% - 20px); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; background: #0008; color: white; border-radius: 5px; padding: 4px 7px; font-size: 11px; text-decoration: none; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 13px; border: 1px solid #ddd; border-radius: 9px; font-weight: 570; font-size: 14px; }
